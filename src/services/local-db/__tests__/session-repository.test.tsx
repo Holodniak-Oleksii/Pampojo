@@ -137,6 +137,58 @@ describe('session repository', () => {
   });
 });
 
+describe('swapEntry (spec 18)', () => {
+  const DUMBBELL = '00000000-0000-4000-8000-0000000000ad';
+
+  function swapped(entryId: string): SessionExercise {
+    const [entry] = plan(entryId);
+    return {
+      ...entry!,
+      id: crypto.randomUUID(),
+      exerciseId: DUMBBELL,
+      exercise: { ...entry!.exercise, id: DUMBBELL, name: 'Dumbbell Bench Press' },
+      substitutedFromExerciseId: EXERCISE,
+      substitutedFrom: { id: EXERCISE, name: 'Bench Press' },
+    };
+  }
+
+  it('puts a new entry at the same place, and logSet records the planned exercise (AC4)', async () => {
+    const { db, repo, sessionId, entryId } = await setup();
+    await repo.setDraft(sessionId, `${entryId}:0`, values);
+    const next = swapped(entryId);
+
+    await repo.swapEntry(sessionId, entryId, next);
+
+    const session = await db.sessions.get(sessionId);
+    expect(session?.exercises.map((item) => item.id)).toEqual([next.id]);
+    expect(session?.currentEntryId).toBe(next.id);
+    expect(session?.drafts).toEqual({});
+    const outbox = await db.outbox.orderBy('seq').toArray();
+    expect(outbox.at(-1)).toMatchObject({
+      type: 'session.patch',
+      entityId: sessionId,
+      payload: { exercises: [expect.objectContaining({ substitutedFromExerciseId: EXERCISE })] },
+    });
+
+    const set = await repo.logSet({
+      sessionId,
+      entryId: next.id,
+      setIndex: 0,
+      values,
+      restSec: 90,
+    });
+    expect(set).toMatchObject({ exerciseId: DUMBBELL, substitutedFromExerciseId: EXERCISE });
+    const body = (await db.outbox.orderBy('seq').toArray()).at(-1)?.payload;
+    expect(body).not.toHaveProperty('substitutedFromExerciseId');
+  });
+
+  it('refuses an entry with a logged set', async () => {
+    const { repo, sessionId, entryId } = await setup();
+    await repo.logSet({ sessionId, entryId, setIndex: 0, values, restSec: 90 });
+    await expect(repo.swapEntry(sessionId, entryId, swapped(entryId))).rejects.toThrow();
+  });
+});
+
 describe('logout helpers', () => {
   it('reports unsent entries and deletes every pampojo database (AC14)', async () => {
     await setup();

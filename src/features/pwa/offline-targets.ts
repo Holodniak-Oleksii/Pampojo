@@ -19,13 +19,15 @@ export async function offlineTargets(db: PampojoDb): Promise<OfflineTargets> {
     ...liveWorkouts.flatMap((workout) => workout.exercises.map((item) => item.exerciseId)),
     ...sessions.flatMap((session) => session.exercises.map((item) => item.exerciseId)),
   ]);
+  // The device keeps the whole catalog (specs 18 and 30); only own and used pages are warmed.
+  const mine = liveExercises.filter((exercise) => exercise.isOwn === 1 || used.has(exercise.id));
   return {
     paths: [
       ...liveWorkouts.map((workout) => `/library/workouts/${workout.id}`),
-      ...liveExercises.map((exercise) => `/library/exercises/${exercise.id}`),
+      ...mine.map((exercise) => `/library/exercises/${exercise.id}`),
       ...MEASUREMENT_TYPES.map((type) => `/profile/measurements/${type}`),
     ],
-    imageUrls: liveExercises
+    imageUrls: mine
       .filter((exercise) => used.has(exercise.id))
       .flatMap((exercise) => exercise.frames.flatMap((frame) => [frame.thumbUrl, frame.fullUrl])),
   };

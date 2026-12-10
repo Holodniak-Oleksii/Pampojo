@@ -5,7 +5,14 @@ import { SEARCH_DEBOUNCE_MS } from '@/features/exercises/constants';
 import type { CatalogFilters } from '@/features/exercises/types';
 import type { ExerciseListItem } from '@/shared/schemas/exercise';
 
-const EMPTY: CatalogFilters = { q: '', muscles: [], equipment: [], mine: false, gym: false };
+const EMPTY: CatalogFilters = {
+  q: '',
+  muscles: [],
+  equipment: [],
+  mine: false,
+  community: false,
+  gym: false,
+};
 
 export interface CatalogSection {
   key: string;

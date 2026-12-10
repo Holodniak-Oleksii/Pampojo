@@ -16,6 +16,7 @@ import { findCompletedSessionsBetween, findScheduledSessions } from './scheduled
 import type { StatusSession } from '@/shared/plan/statuses';
 import { createSessionRepository, type SessionRepository } from './session-repository';
 import type { LastPerformance } from '@/shared/schemas/session';
+import { localSubstitutes, type LocalSubstitutes, type LocalSubstitutesInput } from './substitutes';
 
 export function useLocalDb(userId: string): PampojoDb {
   return useMemo(() => openLocalDb(userId), [userId]);
@@ -103,4 +104,21 @@ export function useLocalCompletedSessions(
 ): StatusSession[] | undefined {
   const db = useLocalDb(userId);
   return useLiveQuery(() => findCompletedSessionsBetween(db, from, to), [db, from, to]);
+}
+
+/** Swap suggestions from Dexie; `undefined` while loading. Pass `null` to read nothing. */
+export function useLocalSubstitutes(
+  userId: string,
+  input: LocalSubstitutesInput | null,
+  lang: string,
+): LocalSubstitutes | undefined {
+  const db = useLocalDb(userId);
+  const key = input
+    ? JSON.stringify([input.plannedId, input.reason, [...input.excluded], [...input.skipIds]])
+    : '';
+  return useLiveQuery(
+    () => (input ? localSubstitutes(db, input, lang) : undefined),
+    // The key holds every field of the input, so the query reruns only when one changes.
+    [db, key, lang],
+  );
 }

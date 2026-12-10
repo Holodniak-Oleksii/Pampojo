@@ -23,7 +23,7 @@ export const SYNC_PULL_PAGE_ROWS = 500;
 export const SYNC_PULL_OVERLAP_MS = 30_000;
 export const SYNC_SESSION_WINDOW_DAYS = 30;
 /** Raise to force a full download on every device after a local schema change. */
-export const SYNC_DOWNLOAD_VERSION = 1;
+export const SYNC_DOWNLOAD_VERSION = 3;
 export const SYNC_CURSOR_MAX = 512;
 
 /** Pull phases in the order of the download steps. */

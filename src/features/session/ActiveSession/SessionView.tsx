@@ -21,6 +21,7 @@ import {
 import { draftKey } from '@/services/local-db';
 import type { SessionExercise, SetValues } from '@/shared/schemas/session';
 import { ForgottenSessionDialog } from '../ForgottenSessionDialog';
+import { SwapSheet } from '../SwapSheet';
 import { useNow } from '../hooks/useNow';
 import { primeAudio, useRestAlarm } from '../hooks/useRestAlarm';
 import { rememberRestLength, restLengthFor } from '../hooks/useRestPrefs';
@@ -88,6 +89,7 @@ export function SessionView({
   const [listOpen, setListOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [swapEntryId, setSwapEntryId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'finish' | 'empty' | 'abandon' | null>(null);
   const edits = useRef(
     new Map<string, { timer: ReturnType<typeof setTimeout>; fields: Partial<SetValues> }>(),
@@ -231,9 +233,14 @@ export function SessionView({
           exercises.filter((item) => item.id !== entryId),
         )
       }
+      onSwap={(entryId) => {
+        setListOpen(false);
+        setSwapEntryId(entryId);
+      }}
       onAdd={() => setPickerOpen(true)}
     />
   );
+  const swapEntry = exercises.find((item) => item.id === swapEntryId) ?? null;
 
   const timerProps = {
     rest,
@@ -276,7 +283,12 @@ export function SessionView({
               : 'flex flex-col gap-[18px] px-4 pt-5 pb-10 lg:max-w-[680px] lg:gap-[22px] lg:px-12 lg:py-8'
           }
         >
-          <ExerciseHeader entry={current} last={lastByExercise?.[current.exerciseId]} />
+          <ExerciseHeader
+            entry={current}
+            last={lastByExercise?.[current.exerciseId]}
+            canSwap={loggedCount(current, setLogs) === 0}
+            onSwap={() => setSwapEntryId(current.id)}
+          />
           <SetTable
             key={current.id}
             entry={current}
@@ -325,6 +337,17 @@ export function SessionView({
           </SheetContent>
         </Sheet>
       )}
+
+      {swapEntry ? (
+        <SwapSheet
+          open
+          onOpenChange={(open) => {
+            if (!open) setSwapEntryId(null);
+          }}
+          session={session}
+          entry={swapEntry}
+        />
+      ) : null}
 
       <ExercisePicker
         open={pickerOpen}

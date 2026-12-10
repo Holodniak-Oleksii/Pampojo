@@ -19,6 +19,7 @@ import {
   TRACKING_TYPE,
 } from '@/constants/exercise';
 import { gymEquipmentSchema, gymRequirementsSchema } from './gym';
+import { avatarColorSchema, avatarEmojiSchema } from './profile';
 import { enumOf, repeatable } from './utils';
 
 export const muscleGroupSchema = enumOf(MUSCLE_GROUP);
@@ -45,6 +46,7 @@ export const listExercisesQuerySchema = z
     cursor: z.string().max(200).optional(),
     limit: z.coerce.number().int().min(1).max(LIST_LIMIT.max).default(LIST_LIMIT.default),
     mine: z.enum(['1']).optional(),
+    community: z.enum(['1']).optional(),
     gym: z.enum(['1']).optional(),
   })
   .strict();
@@ -64,6 +66,19 @@ export const exerciseFrameSchema = z.object({
 
 export type ExerciseFrame = z.infer<typeof exerciseFrameSchema>;
 
+/** The author of a public exercise of another user; `deleted` after the account is gone (spec 30). */
+export const exerciseAuthorSchema = z.discriminatedUnion('deleted', [
+  z.object({
+    deleted: z.literal(false),
+    displayName: z.string(),
+    avatarEmoji: avatarEmojiSchema,
+    avatarColor: avatarColorSchema,
+  }),
+  z.object({ deleted: z.literal(true) }),
+]);
+
+export type ExerciseAuthor = z.infer<typeof exerciseAuthorSchema>;
+
 export const exerciseListItemSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -75,6 +90,7 @@ export const exerciseListItemSchema = z.object({
   frames: z.array(exerciseFrameSchema),
   section: muscleGroupSchema.nullable(),
   isOwn: z.boolean(),
+  isPublic: z.boolean(),
   gymEquipment: z.array(z.array(gymEquipmentSchema)),
   trackingType: trackingTypeSchema,
   laterality: lateralitySchema.nullable(),
@@ -106,6 +122,11 @@ export const exerciseSchema = z.object({
   difficulty: difficultySchema.nullable(),
   frames: z.array(exerciseFrameSchema),
   isOwn: z.boolean(),
+  isPublic: z.boolean(),
+  /** Null for a system exercise and for the user's own exercise. */
+  author: exerciseAuthorSchema.nullable(),
+  /** True only for the user's own exercise that another user has in a workout or a session. */
+  inUse: z.boolean(),
   sourceExerciseId: z.uuid().nullable(),
   gymEquipment: z.array(z.array(gymEquipmentSchema)),
 });
@@ -162,6 +183,7 @@ const exerciseFieldShape = {
   instructions: textList(STEPS_MAX_COUNT),
   commonMistakes: textList(MISTAKES_MAX_COUNT),
   gymEquipment: gymRequirementsSchema,
+  isPublic: z.boolean(),
 };
 
 /** The form and create body: optional fields default to empty. */
@@ -175,6 +197,7 @@ export const exerciseFieldsSchema = z.object({
   instructions: exerciseFieldShape.instructions.default([]),
   commonMistakes: exerciseFieldShape.commonMistakes.default([]),
   gymEquipment: exerciseFieldShape.gymEquipment.default([]),
+  isPublic: exerciseFieldShape.isPublic.default(false),
 });
 
 /** Secondary muscles never repeat a primary one; the extra ones are dropped. */

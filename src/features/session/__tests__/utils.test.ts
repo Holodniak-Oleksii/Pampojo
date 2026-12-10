@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { ExerciseListItem } from '@/shared/schemas/exercise';
 import type { SessionExercise, SetLog } from '@/shared/schemas/session';
+import type { Workout } from '@/shared/schemas/workout';
 import {
   buildSessionFromWorkout,
   canLog,
@@ -12,6 +14,8 @@ import {
   prefillRow,
   restState,
   summaryOf,
+  swappedEntry,
+  workoutWithReplacement,
 } from '../utils';
 
 const EX = '00000000-0000-4000-8000-0000000000aa';
@@ -46,6 +50,7 @@ function log(override: Partial<SetLog> = {}): SetLog {
     sessionExerciseId: 'e1',
     exerciseId: EX,
     setIndex: 0,
+    substitutedFromExerciseId: null,
     weightKg: 80,
     reps: 8,
     durationSec: null,
@@ -201,8 +206,20 @@ describe('summaryOf (AC8)', () => {
     );
     expect(summary).toMatchObject({ durationSec: 3852, volumeKg: 1105, sets: 4, exercises: 2 });
     expect(summary.rows).toEqual([
-      { entryId: 'p', name: 'Bench', count: 3, result: { kind: 'weight', value: 80 } },
-      { entryId: 'k', name: 'Plank', count: 1, result: { kind: 'duration', value: 50 } },
+      {
+        entryId: 'p',
+        name: 'Bench',
+        substitutedFromName: null,
+        count: 3,
+        result: { kind: 'weight', value: 80 },
+      },
+      {
+        entryId: 'k',
+        name: 'Plank',
+        substitutedFromName: null,
+        count: 1,
+        result: { kind: 'duration', value: 50 },
+      },
     ]);
   });
 });
@@ -258,5 +275,113 @@ describe('clock formatting', () => {
     expect(formatClock(72)).toBe('1:12');
     expect(formatClock(3725)).toBe('1:02:05');
     expect(formatElapsed(1457)).toBe('0:24:17');
+  });
+});
+
+describe('swappedEntry (spec 18)', () => {
+  const DB = '00000000-0000-4000-8000-0000000000ad';
+  const SMITH = '00000000-0000-4000-8000-0000000000ae';
+  const item = (id: string, name: string): ExerciseListItem => ({
+    id,
+    name,
+    primaryMuscles: ['chest'],
+    equipment: ['dumbbell'],
+    thumbnailUrl: 't.webp',
+    imageUrl: null,
+    frames: [],
+    section: null,
+    isOwn: false,
+    isPublic: false,
+    gymEquipment: [],
+    trackingType: 'weight_reps',
+    laterality: 'bilateral',
+  });
+
+  it('keeps the plan without the weight, under a new id', () => {
+    const next = swappedEntry(
+      entry({ notes: 'Slow' }),
+      item(DB, 'Dumbbell Bench Press'),
+      () => 'n1',
+    );
+    expect(next).toMatchObject({
+      id: 'n1',
+      exerciseId: DB,
+      plannedSets: 3,
+      targetRepsMin: 8,
+      targetRepsMax: 12,
+      targetWeightKg: null,
+      notes: 'Slow',
+      exercise: { id: DB, name: 'Dumbbell Bench Press', thumbnailUrl: 't.webp' },
+      substitutedFromExerciseId: EX,
+      substitutedFrom: { id: EX, name: 'Bench' },
+    });
+  });
+
+  it('keeps the first plan on a second swap, and a swap back clears it (AC11)', () => {
+    const first = swappedEntry(entry(), item(DB, 'Dumbbell Bench Press'));
+    const second = swappedEntry(first, item(SMITH, 'Smith Bench Press'));
+    expect(second.substitutedFrom).toEqual({ id: EX, name: 'Bench' });
+    expect(second.substitutedFromExerciseId).toBe(EX);
+    const back = swappedEntry(second, item(EX, 'Bench'));
+    expect(back.exerciseId).toBe(EX);
+    expect(back.substitutedFromExerciseId).toBeNull();
+    expect(back.substitutedFrom).toBeNull();
+  });
+});
+
+describe('workoutWithReplacement (spec 18)', () => {
+  const NEW = '00000000-0000-4000-8000-0000000000ad';
+  const workoutExercise = (id: string, exerciseId: string) => ({
+    id,
+    exerciseId,
+    targetSets: 4,
+    targetRepsMin: 6,
+    targetRepsMax: 8,
+    targetWeightKg: 80,
+    targetDurationSec: null,
+    targetDistanceM: null,
+    notes: 'Pause',
+    exercise: {
+      id: exerciseId,
+      name: 'Bench',
+      trackingType: 'weight_reps' as const,
+      laterality: null,
+      primaryMuscles: ['chest' as const],
+      thumbnailUrl: null,
+      isOwn: false,
+    },
+  });
+  const workout: Workout = {
+    id: '00000000-0000-4000-8000-0000000000bb',
+    name: 'Push Day',
+    description: null,
+    updatedAt: '2026-11-15T10:00:00Z',
+    exercises: [
+      workoutExercise('w1', 'other'),
+      workoutExercise('w2', EX),
+      workoutExercise('w3', EX),
+    ],
+  };
+
+  it('changes the first match and clears its weight (AC5)', () => {
+    const input = workoutWithReplacement(workout, EX, NEW);
+    expect(input?.exercises.map((item) => [item.id, item.exerciseId])).toEqual([
+      ['w1', 'other'],
+      ['w2', NEW],
+      ['w3', EX],
+    ]);
+    expect(input?.exercises[1]).toMatchObject({
+      targetSets: 4,
+      targetRepsMin: 6,
+      targetRepsMax: 8,
+      targetWeightKg: null,
+      notes: 'Pause',
+    });
+    expect(input?.exercises[2]?.targetWeightKg).toBe(80);
+    expect(input).toMatchObject({ name: 'Push Day', description: null });
+  });
+
+  it('returns null when the workout has no such exercise', () => {
+    expect(workoutWithReplacement(workout, NEW, EX)).toBeNull();
   });
 });

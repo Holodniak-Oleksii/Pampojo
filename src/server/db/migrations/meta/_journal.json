@@ -64,6 +64,20 @@
       "when": 1795132257752,
       "tag": "0008_flat_menace",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796900321680,
+      "tag": "0009_organic_morlun",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796900324162,
+      "tag": "0010_user_delete_private_exercises",
+      "breakpoints": true
     }
   ]
 }

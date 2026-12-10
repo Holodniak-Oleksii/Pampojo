@@ -26,7 +26,7 @@ function sectionOf(exercise: LocalExercise, muscles: readonly MuscleGroup[]): Mu
   );
 }
 
-function toListItem(
+export function toListItem(
   exercise: LocalExercise,
   lang: string,
   section: MuscleGroup | null,
@@ -41,6 +41,7 @@ function toListItem(
     frames: exercise.frames,
     section,
     isOwn: exercise.isOwn === 1,
+    isPublic: exercise.isPublic ?? false,
     gymEquipment: exercise.gymEquipment,
     trackingType: exercise.trackingType,
     laterality: exercise.laterality,
@@ -56,6 +57,11 @@ function rankOf(exercise: LocalExercise, q: string): number | null {
     else if (item.searchAliases.includes(q)) best ??= 2;
   }
   return best;
+}
+
+/** Rows from before spec 30 have no flag; they were all listed. */
+export function isListed(exercise: Pick<LocalExercise, 'isListed'>): boolean {
+  return exercise.isListed !== false;
 }
 
 const byPopularity = (a: LocalExercise, b: LocalExercise) =>
@@ -75,11 +81,13 @@ export async function searchLocalExercises(
   const rows = (await db.exercises.toArray()).filter(
     (exercise) =>
       exercise.deletedAt === null &&
+      isListed(exercise) &&
       (filters.muscles.length === 0 ||
         exercise.primaryMuscles.some((muscle) => filters.muscles.includes(muscle))) &&
       (filters.equipment.length === 0 ||
         exercise.equipment.some((item) => filters.equipment.includes(item))) &&
       (!filters.mine || exercise.isOwn === 1) &&
+      (!filters.community || ((exercise.isPublic ?? false) && exercise.isOwn === 0)) &&
       (!filters.gym ||
         gymEquipment === null ||
         isAvailableInGym(exercise.gymEquipment, gymEquipment)) &&
@@ -131,6 +139,10 @@ export async function getLocalExercise(
     difficulty: row.difficulty,
     frames: row.frames,
     isOwn: row.isOwn === 1,
+    isPublic: row.isPublic ?? false,
+    author: row.author ?? null,
+    // The device does not know other users' workouts; the server read gives the real value.
+    inUse: false,
     sourceExerciseId: row.sourceExerciseId,
     gymEquipment: row.gymEquipment,
   };
@@ -163,6 +175,9 @@ export async function putLocalExerciseResponse(
   await db.exercises.put({
     id: exercise.id,
     isOwn: exercise.isOwn ? 1 : 0,
+    isPublic: exercise.isPublic,
+    isListed: existing?.isListed ?? true,
+    author: exercise.author,
     primaryMuscles: exercise.primaryMuscles,
     secondaryMuscles: exercise.secondaryMuscles,
     equipment: exercise.equipment,

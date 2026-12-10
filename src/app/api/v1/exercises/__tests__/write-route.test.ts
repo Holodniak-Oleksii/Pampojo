@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSession } from '@/server/auth/session';
 import { getDb } from '@/server/db/client';
-import { exercise, user } from '@/server/db/schema';
+import { exercise, user, workout, workoutExercise } from '@/server/db/schema';
 import { deleteUsersByEmail, testPrefix } from '@/test/db';
 import { DELETE as deleteFrameRoute, PUT as putFrameRoute } from '../[id]/frames/[frameId]/route';
 import { DELETE, GET, PATCH, PUT } from '../[id]/route';
@@ -184,5 +184,35 @@ describe('exercise write routes', () => {
 
     const ok = await frame('PUT', id, randomUUID(), await jpeg());
     expect(ok.status).toBe(200);
+  });
+
+  it('maps the public exercise rules to 403, 409 and 422, and keeps the first publish time (spec 30)', async () => {
+    const authorId = await signIn();
+    const id = randomUUID();
+    const first = await send('PUT', id, { ...body(), isPublic: true });
+    expect(first.status).toBe(200);
+    const [created] = await getDb().select().from(exercise).where(eq(exercise.id, id));
+    expect((await send('PUT', id, { ...body(), isPublic: true })).status).toBe(200);
+    const [replayed] = await getDb().select().from(exercise).where(eq(exercise.id, id));
+    expect(replayed?.publishedAt).toEqual(created?.publishedAt);
+
+    expect((await send('PATCH', id, { trackingType: 'time' })).status).toBe(422);
+
+    const otherId = await signIn();
+    expect((await send('PATCH', id, { name: 'Taken over' })).status).toBe(403);
+    expect((await send('DELETE', id)).status).toBe(403);
+    const workoutId = randomUUID();
+    await getDb().insert(workout).values({ id: workoutId, ownerId: otherId, name: 'Push Day' });
+    await getDb()
+      .insert(workoutExercise)
+      .values({ id: randomUUID(), workoutId, exerciseId: id, position: 0 });
+
+    vi.mocked(getSession).mockResolvedValue({ user: { id: authorId } } as Awaited<
+      ReturnType<typeof getSession>
+    >);
+    const blocked = await send('PATCH', id, { isPublic: false });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ error: { code: 'EXERCISE_IN_USE' } });
+    expect((await send('DELETE', id)).status).toBe(409);
   });
 });

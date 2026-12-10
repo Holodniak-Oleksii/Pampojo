@@ -15,6 +15,7 @@ export {
 } from './db';
 export {
   useLastPerformance,
+  useLocalSubstitutes,
   useLocalDb,
   useLocalCompletedSessions,
   useLocalInProgress,
@@ -48,6 +49,7 @@ export {
   putLocalExerciseResponse,
   searchLocalExercises,
 } from './exercises';
+export { localSubstitutes, type LocalSubstitutes, type LocalSubstitutesInput } from './substitutes';
 export {
   fromWorkoutResponse,
   getLocalWorkout,

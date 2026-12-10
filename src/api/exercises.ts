@@ -49,6 +49,7 @@ export function fetchExercises(
   for (const muscle of filters.muscles) params.append('muscle', muscle);
   for (const item of filters.equipment) params.append('equipment', item);
   if (filters.mine) params.set('mine', '1');
+  if (filters.community) params.set('community', '1');
   if (filters.gym) params.set('gym', '1');
   params.set('limit', String(EXERCISE_PAGE_SIZE));
   if (cursor) params.set('cursor', cursor);
@@ -86,6 +87,20 @@ export function useExerciseQuery(id: string) {
     enabled: missing && online,
   });
   return missing && online ? remote : local;
+}
+
+/**
+ * Whether other users have the user's own exercise in a workout or a session (spec 30). The device
+ * cannot know it, so this reads the server.
+ */
+export function useExerciseUsageQuery(id: string, enabled: boolean) {
+  const lang = useTranslation().i18n.language;
+  return useQuery({
+    queryKey: [...exerciseKeys.detail(id), lang, 'remote'],
+    queryFn: () => fetchExercise(id),
+    enabled,
+    select: (exercise) => exercise?.inUse ?? false,
+  });
 }
 
 /** True offline on the device: the catalog then lists only the exercises the device keeps. */

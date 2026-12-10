@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql, type SQL } from 'drizzle-orm';
 import { SESSION_STATUS } from '@/constants/session';
+import { listedSql, readableSql, usedBySql } from '@/server/exercises/visibility';
 import type { ExerciseMedia } from '@/shared/schemas/exercise';
 import type { Executor } from './queries';
 import type { PullAfter } from './cursor';
@@ -140,41 +141,6 @@ export async function pullRules(
   return [...rows];
 }
 
-/** Exercise ids that the user's live workouts and window sessions reference. */
-function referencedExercises(range: PullRange): SQL {
-  return sql`(
-    select we.exercise_id from workout_exercise we
-      join workout w on w.id = we.workout_id
-      where w.owner_id = ${range.userId} and w.deleted_at is null
-    union
-    select l.exercise_id from set_log l
-      join workout_session s on s.id = l.session_id
-      where ${inWindow(sql`s`, range)}
-    union
-    select (item ->> 'exerciseId')::uuid from workout_session s,
-      jsonb_array_elements(s.exercises) item
-      where ${inWindow(sql`s`, range)}
-  )`;
-}
-
-/** Exercise ids that a workout, session or set log of this run references. */
-function newlyReferencedExercises(range: PullRange): SQL {
-  return sql`(
-    select we.exercise_id from workout_exercise we
-      join workout w on w.id = we.workout_id
-      where w.owner_id = ${range.userId} and w.deleted_at is null
-        and ${inRange(sql`w.updated_at`, range)}
-    union
-    select l.exercise_id from set_log l
-      join workout_session s on s.id = l.session_id
-      where ${inWindow(sql`s`, range)} and ${inRange(sql`l.updated_at`, range)}
-    union
-    select (item ->> 'exerciseId')::uuid from workout_session s,
-      jsonb_array_elements(s.exercises) item
-      where ${inWindow(sql`s`, range)} and ${inRange(sql`s.updated_at`, range)}
-  )`;
-}
-
 export interface ExercisePullRow extends Keyed {
   owner_id: string | null;
   primary_muscles: string[];
@@ -189,6 +155,13 @@ export interface ExercisePullRow extends Keyed {
   media: ExerciseMedia;
   gym_equipment: string[][];
   source_exercise_id: string | null;
+  is_public: boolean;
+  published_at: Date | string | null;
+  is_listed: boolean;
+  used: boolean;
+  display_name: string | null;
+  avatar_emoji: string | null;
+  avatar_color: number | null;
   updated_at: Date | string;
   deleted_at: Date | string | null;
 }
@@ -199,24 +172,26 @@ export async function pullExercises(
   after: PullAfter | null,
   limit: number,
 ): Promise<ExercisePullRow[]> {
-  const own = sql`e.owner_id = ${range.userId}`;
-  const visible = sql`(e.owner_id is null or e.owner_id = ${range.userId})`;
+  // Deleted rows stay in the incremental pull, so they reach the device as tombstones.
+  const candidate = sql`(e.owner_id is null or e.owner_id = ${range.userId} or e.published_at is not null)`;
+  // A new author name or avatar must reach the devices that show it (spec 30).
   const changed = sql`(${inRange(sql`e.updated_at`, range)} or exists (
     select 1 from exercise_translation t
-    where t.exercise_id = e.id and ${inRange(sql`t.updated_at`, range)}))`;
-  const filter =
-    range.low === null
-      ? sql`(e.id in ${referencedExercises(range)} and ${visible} and e.deleted_at is null)
-          or (${own} and e.deleted_at is null)`
-      : sql`(${own} and ${changed})
-          or (e.id in ${referencedExercises(range)} and ${visible} and ${changed})
-          or (e.id in ${newlyReferencedExercises(range)} and ${visible})`;
+    where t.exercise_id = e.id and ${inRange(sql`t.updated_at`, range)})
+    or (e.published_at is not null and exists (
+      select 1 from profile pc
+      where pc.user_id = e.owner_id and ${inRange(sql`pc.updated_at`, range)})))`;
+  // The device keeps the whole catalog (spec 18) and the community exercises (spec 30).
+  const filter = range.low === null ? readableSql(range.userId) : sql`${candidate} and ${changed}`;
   const rows = await db.execute<ExercisePullRow>(sql`
     select e.id, e.owner_id, e.primary_muscles, e.secondary_muscles, e.equipment,
       e.movement_pattern, e.mechanic, e.laterality, e.tracking_type, e.difficulty, e.popularity,
       e.media, e.gym_equipment, e.source_exercise_id, e.updated_at, e.deleted_at,
+      e.is_public, e.published_at, ${listedSql(range.userId)} as is_listed,
+      ${usedBySql(range.userId)} as used, p.display_name, p.avatar_emoji, p.avatar_color,
       null::text as cursor_at
     from exercise e
+    left join profile p on p.user_id = e.owner_id
     where (${filter}) and ${after ? sql`e.id > ${after.id}` : sql`true`}
     order by e.id
     limit ${limit}`);
@@ -324,6 +299,7 @@ export interface SetLogPullRow extends Keyed {
   distance_m: number | null;
   completed_at: Date | string;
   deleted_at: Date | string | null;
+  substituted_from_exercise_id: string | null;
 }
 
 export async function pullSetLogs(
@@ -335,7 +311,7 @@ export async function pullSetLogs(
   const rows = await db.execute<SetLogPullRow>(sql`
     select l.id, l.session_id, l.session_exercise_id, l.exercise_id, l.set_index, l.weight_kg,
       l.reps, l.duration_sec, l.distance_m, l.completed_at, l.deleted_at,
-      l.updated_at::text as cursor_at
+      l.substituted_from_exercise_id, l.updated_at::text as cursor_at
     from set_log l
     join workout_session s on s.id = l.session_id
     where ${inWindow(sql`s`, range)}

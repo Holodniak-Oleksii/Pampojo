@@ -31,6 +31,10 @@ export function testPrefix(scope: string): string {
 
 /** Deletes test-created users (sessions and accounts cascade). Patterns must target example.com. */
 export async function deleteUsersByEmail(pattern: `${string}@example.com`): Promise<void> {
+  // Public exercises outlive their author (spec 30), so test exercises go first.
+  await getDb().execute(
+    sql`delete from exercise where owner_id in (select id from "user" where email like ${pattern})`,
+  );
   await getDb().execute(sql`delete from "user" where email like ${pattern}`);
 }
 

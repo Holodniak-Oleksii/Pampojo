@@ -2,11 +2,12 @@
 
 import { Trash2, WifiOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import { useDeleteExerciseMutation } from '@/api/exercises';
+import { ApiError } from '@/api/http';
 import { useSessionsQuery } from '@/api/sessions';
 import { useWorkoutsQuery } from '@/api/workouts';
 import { SESSION_STATUS } from '@/constants/session';
@@ -18,13 +19,16 @@ import { useRequiresOnline } from '@/features/offline/hooks/useRequiresOnline';
 
 export interface DeleteExerciseDialogProps {
   exerciseId: string;
+  /** Other users have the exercise in a workout or a session, so it cannot be deleted (spec 30). */
+  inUse?: boolean;
 }
 
-export function DeleteExerciseDialog({ exerciseId }: DeleteExerciseDialogProps) {
+export function DeleteExerciseDialog({ exerciseId, inUse = false }: DeleteExerciseDialogProps) {
   const { t } = useTranslation();
   const { blocked } = useRequiresOnline();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const hintId = useId();
   const mutation = useDeleteExerciseMutation();
   const workouts = useWorkoutsQuery();
   const usedIn = (workouts.data?.items ?? []).filter((workout) =>
@@ -52,9 +56,28 @@ export function DeleteExerciseDialog({ exerciseId }: DeleteExerciseDialogProps) 
       setOpen(false);
       toast(t('Exercise deleted'));
       router.push('/library/exercises');
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'EXERCISE_IN_USE') {
+        setOpen(false);
+        toast(t('Other people use this exercise'));
+        return;
+      }
       toast(t('Something went wrong. Try again.'));
     }
+  }
+
+  if (inUse) {
+    return (
+      <div className="flex flex-col gap-1">
+        <Button variant="secondary" disabled aria-describedby={hintId}>
+          <Trash2 aria-hidden="true" />
+          {t('Delete')}
+        </Button>
+        <p id={hintId} className="text-sm text-muted-foreground">
+          {t('Other people use this exercise')}
+        </p>
+      </div>
+    );
   }
 
   return (

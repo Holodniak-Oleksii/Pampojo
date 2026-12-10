@@ -123,7 +123,14 @@ export function SessionSummary({
             key={row.entryId}
             className="flex min-h-[52px] items-center gap-3 border-b border-border last:border-b-0"
           >
-            <span className="flex-1 font-bold">{row.name}</span>
+            <span className="flex min-w-0 flex-1 flex-col py-2">
+              <span className="font-bold">{row.name}</span>
+              {row.substitutedFromName ? (
+                <span className="text-sm text-muted-foreground">
+                  {t('instead of {{name}}', { name: row.substitutedFromName })}
+                </span>
+              ) : null}
+            </span>
             <span className="font-semibold text-muted-foreground">
               {resultText(row.count, row.result)}
             </span>

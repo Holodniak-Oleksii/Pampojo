@@ -27,6 +27,7 @@ import type {
   ExerciseListResponse,
   ListExercisesQuery,
 } from '@/shared/schemas/exercise';
+import { toAuthor } from './author';
 import { EXERCISE_ERROR } from './errors';
 import { resolveFrames } from './media';
 import { findExerciseRow, listExerciseRows, type Executor } from './queries';
@@ -68,7 +69,7 @@ export function knownTrackingType(value: string): TrackingType {
   return trackingType;
 }
 
-function requirements(groups: readonly string[][]): GymEquipment[][] {
+export function requirements(groups: readonly string[][]): GymEquipment[][] {
   return groups
     .map((group) => only<GymEquipment>(GYM_EQUIPMENT_KEYS, group))
     .filter((group) => group.length > 0);
@@ -90,6 +91,7 @@ export async function listExercises(
     equipment: query.equipment,
     pattern: query.pattern ?? null,
     mine: query.mine === '1',
+    community: query.community === '1',
     gym: query.gym === '1',
     offset,
     limit: query.limit,
@@ -107,6 +109,7 @@ export async function listExercises(
     frames: frames[index] ?? [],
     section: orNull<MuscleGroup>(MUSCLE_GROUPS, row.section),
     isOwn: row.owner_id === userId,
+    isPublic: row.is_public,
     gymEquipment: requirements(row.gym_equipment),
     trackingType: knownTrackingType(row.tracking_type),
     laterality: orNull<Laterality>(Object.values(LATERALITY), row.laterality),
@@ -143,6 +146,9 @@ export async function findExercise(
     difficulty: orNull<Difficulty>(DIFFICULTIES, row.difficulty),
     frames: (await resolveFrames([row]))[0] ?? [],
     isOwn: row.owner_id === userId,
+    isPublic: row.is_public,
+    author: toAuthor(row, userId),
+    inUse: row.owner_id === userId && row.in_use === true,
     sourceExerciseId: row.source_exercise_id,
     gymEquipment: requirements(row.gym_equipment),
   };

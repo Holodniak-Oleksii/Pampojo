@@ -50,7 +50,8 @@ export async function applyPullPage(
   }
 
   for (const exercise of changes.exercises) {
-    if (exercise.deletedAt && exercise.isOwn) {
+    // Own and community rows leave the device; a community row has an author (spec 30).
+    if (exercise.deletedAt && (exercise.isOwn || exercise.author !== null)) {
       await db.exercises.delete(exercise.id);
     } else {
       await db.exercises.put({ ...exercise, isOwn: exercise.isOwn ? 1 : 0 });

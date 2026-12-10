@@ -36,7 +36,7 @@ Current weight comes from the latest `body_measurement` of type `weight`. The la
 | Column | Type | Notes |
 | --- | --- | --- |
 | id | uuid PK | |
-| ownerId | uuid null → user | `null` for the system catalog |
+| ownerId | uuid null → user | `null` for the system catalog and for a public exercise of a deleted user. `on delete set null`; a trigger on `user` deletes the never-public exercises of the user (spec 30) |
 | slug | text | Unique for system rows |
 | primaryMuscles | text[] | Values from `MUSCLE_GROUPS` |
 | secondaryMuscles | text[] | |
@@ -49,6 +49,8 @@ Current weight comes from the latest `body_measurement` of type `weight`. The la
 | popularity | smallint null | 1–100, system rows only; orders the catalog (spec 06) |
 | media | jsonb | `{ frames: [{ id?, thumb, full }] }`, Storage keys of each frame in two sizes. System: 2 frames in the public bucket `exercise-media`. Own (spec 07): up to 4 frames with an `id`, in the private bucket `exercise-user-media` |
 | gymEquipment | jsonb | `string[][]` of `GYM_EQUIPMENT` keys (spec 08): every group must be met, any item inside a group meets it; `[]` = always available. Rule: `isAvailableInGym` in `src/shared/gym.ts` |
+| isPublic | boolean | Own exercise shared with every user (spec 30) |
+| publishedAt | timestamptz null | Time of the first publish, never cleared. A system exercise has no owner and no `publishedAt` |
 | sourceExerciseId | uuid null | Set when copied through import |
 | createdAt, updatedAt, deletedAt | | |
 
@@ -68,6 +70,13 @@ Text lives in `exercise_translation`, so the catalog is in English and Ukrainian
 | searchName | text | `normalizeSearch(name)`: lowercase, no diacritics; written with the row |
 | searchAliases | text | Normalized aliases joined by a newline |
 | createdAt, updatedAt | timestamptz | |
+
+Visibility (spec 30), in `src/server/exercises/visibility.ts`:
+
+- **listed** (catalog, picker, swaps): system, own, or public.
+- **referenceable** (workouts and sessions can point at it): system, own, or `publishedAt` set. An exercise unpublished after an offline use stays valid.
+- **readable** (details by id): listed, or referenceable and used by the user.
+- Only the owner writes. A public exercise keeps its `trackingType`. Unpublish and delete fail while another user has the exercise in a workout or a session.
 
 System exercises have both locales. When the request locale is missing, the other one is used; own exercises (spec 07) have one row, in the UI locale at creation, shown in every locale. An own exercise's name is unique per owner after `normalizeSearch` (checked in the service).
 
@@ -134,7 +143,7 @@ Occurrences are computed, not stored (`src/shared/plan/occurrences.ts`). A rule 
 | workoutId | uuid null → workout | Always set from spec 10; `set null` if the workout row is removed |
 | scheduledFor | date null | The occurrence date this session fulfils: the start date in the profile time zone (spec 11), or a missed date whose late window holds the start date (spec 12) |
 | workoutSnapshot | jsonb | Workout as it was at start, never changed afterwards |
-| exercises | jsonb | The session plan in session order: `[{ id, exerciseId, plannedSets, target…, notes, exercise: { id, name, trackingType, laterality, thumbnailUrl } }]` (spec 10) |
+| exercises | jsonb | The session plan in session order: `[{ id, exerciseId, plannedSets, target…, notes, exercise: { id, name, trackingType, laterality, thumbnailUrl }, substitutedFromExerciseId?, substitutedFrom?: { id, name } }]` (spec 10). The last two are set after a swap (spec 18) |
 | status | text | `in_progress`, `completed`, `abandoned`; one `in_progress` per user is enforced by the client |
 | startedAt, finishedAt | timestamptz | `finishedAt` is set for `completed` |
 | notes | text null | Up to 1000 |
@@ -148,7 +157,7 @@ Occurrences are computed, not stored (`src/shared/plan/occurrences.ts`). A rule 
 | sessionId | uuid → workout_session | |
 | sessionExerciseId | uuid | The `exercises[].id` entry of the session; the order comes from `exercises` |
 | exerciseId | uuid → exercise | The exercise actually performed |
-| substitutedFromExerciseId | uuid null | Planned exercise when swapped (spec 18) |
+| substitutedFromExerciseId | uuid null | Planned exercise when swapped (spec 18). The server copies it from the session entry on `PUT /sets` |
 | setIndex | smallint | 0-based row, 0–19; unique per entry among live rows |
 | weightKg, reps, durationSec, distanceM | nullable numerics | By `trackingType`: weight 0–500 step 0.25, reps 1–100, duration 1–3600 s, distance 1–100 000 m |
 | rpe | numeric null | Optional effort 1–10, no UI yet |

@@ -141,6 +141,7 @@ export async function upsertSetLog(tx: Tx, values: typeof setLog.$inferInsert) {
         durationSec: values.durationSec,
         distanceM: values.distanceM,
         completedAt: values.completedAt,
+        substitutedFromExerciseId: values.substitutedFromExerciseId ?? null,
         deletedAt: null,
         ...touch(),
       },

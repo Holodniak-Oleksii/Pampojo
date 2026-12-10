@@ -33,9 +33,10 @@ import { EXERCISE_ERROR } from './errors';
 import { ownFrameKeys } from './media';
 import {
   countOwnExercises,
-  findSystemExerciseMedia,
+  findDuplicateSourceMedia,
   insertOwnExercise,
   insertTranslation,
+  isUsedByOthers,
   lockExerciseRow,
   lockOwner,
   ownNameTaken,
@@ -49,15 +50,17 @@ import { getExercise } from './service';
 
 type Fields = Partial<Omit<ParsedCreateExerciseInput, 'sourceExerciseId'>>;
 
-/** A system row is read-only (403); a missing, deleted or foreign row is not found (404). */
-function assertOwn(row: LockedExercise | undefined, userId: string): LockedExercise {
+/**
+ * Only the owner writes. A row that the user can see but not change is read-only (403): a system
+ * exercise, a public one of another user, or one whose author is deleted. Any other row is 404.
+ */
+function assertWritable(row: LockedExercise | undefined, userId: string): LockedExercise {
   if (!row || row.deleted_at) throw new DomainError(EXERCISE_ERROR.NOT_FOUND, 'Exercise not found');
-  if (row.owner_id === null) {
-    throw new DomainError(EXERCISE_ERROR.READ_ONLY, 'System exercises cannot be changed');
+  if (row.owner_id === userId) return row;
+  if (row.owner_id === null || row.is_public) {
+    throw new DomainError(EXERCISE_ERROR.READ_ONLY, 'Exercise cannot be changed');
   }
-  if (row.owner_id !== userId)
-    throw new DomainError(EXERCISE_ERROR.NOT_FOUND, 'Exercise not found');
-  return row;
+  throw new DomainError(EXERCISE_ERROR.NOT_FOUND, 'Exercise not found');
 }
 
 function frameKeys(media: ExerciseMedia): string[] {
@@ -73,13 +76,28 @@ async function removeQuietly(keys: string[]): Promise<void> {
   }
 }
 
-/** Writes only the given fields; a new name must be free among the user's own exercises. */
+/**
+ * Writes only the given fields; a new name must be free among the user's own exercises.
+ * A public exercise or one that others use keeps its tracking type; one that others use stays
+ * public (spec 30).
+ */
 async function writeFields(
   tx: Tx,
   userId: string,
   row: LockedExercise,
   fields: Fields,
 ): Promise<void> {
+  // A private exercise that others still use (an offline reference) keeps its tracking type too.
+  if (
+    fields.trackingType !== undefined &&
+    fields.trackingType !== row.tracking_type &&
+    (row.is_public || (await isUsedByOthers(tx, row, userId)))
+  ) {
+    throw new DomainError(EXERCISE_ERROR.TRACKING_LOCKED, 'Tracking type of a shared exercise');
+  }
+  if (fields.isPublic === false && row.is_public && (await isUsedByOthers(tx, row, userId))) {
+    throw new DomainError(EXERCISE_ERROR.IN_USE, 'Other users use this exercise');
+  }
   if (fields.name !== undefined) {
     const searchName = normalizeSearch(fields.name);
     if (await ownNameTaken(tx, userId, searchName, row.id)) {
@@ -97,6 +115,8 @@ async function writeFields(
     mechanic: fields.mechanic,
     laterality: fields.laterality,
     gymEquipment: fields.gymEquipment,
+    isPublic: fields.isPublic,
+    publish: fields.isPublic === true ? (true as const) : undefined,
   };
   const presentColumns = Object.fromEntries(
     Object.entries(columns).filter(([, value]) => value !== undefined),
@@ -132,7 +152,7 @@ export async function createOwnExercise(
       await lockOwner(tx, userId);
       const existing = await lockExerciseRow(tx, id);
       if (existing) {
-        await writeFields(tx, userId, assertOwn(existing, userId), input);
+        await writeFields(tx, userId, assertWritable(existing, userId), input);
         return;
       }
       if ((await countOwnExercises(tx, userId)) >= OWN_EXERCISE_LIMIT) {
@@ -145,11 +165,11 @@ export async function createOwnExercise(
 
       const media: ExerciseMedia = { frames: [] };
       const copies: {
-        from: { thumb: string; full: string };
+        from: { bucket: string; thumb: string; full: string };
         to: { thumb: string; full: string };
       }[] = [];
       if (input.sourceExerciseId) {
-        const source = await findSystemExerciseMedia(tx, input.sourceExerciseId);
+        const source = await findDuplicateSourceMedia(tx, userId, input.sourceExerciseId);
         if (!source) throw new DomainError(EXERCISE_ERROR.NOT_FOUND, 'Source exercise not found');
         // Without Storage the text is still copied; the duplicate just starts without photos.
         const frames = isStorageConfigured() ? source.frames.slice(0, FRAME_LIMIT) : [];
@@ -157,7 +177,9 @@ export async function createOwnExercise(
           const frameId = randomUUID();
           const keys = ownFrameKeys(userId, id, frameId);
           media.frames.push({ id: frameId, ...keys });
-          copies.push({ from: frame, to: keys });
+          // A community source has own frames (with an id) in the private bucket (spec 30).
+          const bucket = frame.id ? EXERCISE_USER_MEDIA_BUCKET : EXERCISE_MEDIA_BUCKET;
+          copies.push({ from: { bucket, thumb: frame.thumb, full: frame.full }, to: keys });
         }
       }
 
@@ -172,6 +194,8 @@ export async function createOwnExercise(
         mechanic: input.mechanic,
         laterality: input.laterality,
         gymEquipment: input.gymEquipment,
+        isPublic: input.isPublic,
+        publishedAt: input.isPublic ? new Date() : null,
         media,
         sourceExerciseId: input.sourceExerciseId,
       });
@@ -189,9 +213,9 @@ export async function createOwnExercise(
       // Copies run before commit, so a failed copy rolls the new row back.
       if (copies.length > 0) await ensureBucket(EXERCISE_USER_MEDIA_BUCKET, false);
       for (const { from, to } of copies) {
-        await copyObject(EXERCISE_MEDIA_BUCKET, from.thumb, EXERCISE_USER_MEDIA_BUCKET, to.thumb);
+        await copyObject(from.bucket, from.thumb, EXERCISE_USER_MEDIA_BUCKET, to.thumb);
         copied.push(to.thumb);
-        await copyObject(EXERCISE_MEDIA_BUCKET, from.full, EXERCISE_USER_MEDIA_BUCKET, to.full);
+        await copyObject(from.bucket, from.full, EXERCISE_USER_MEDIA_BUCKET, to.full);
         copied.push(to.full);
       }
     });
@@ -211,7 +235,7 @@ export async function updateOwnExercise(
 ): Promise<Exercise> {
   await db.transaction(async (tx) => {
     await lockOwner(tx, userId);
-    const row = assertOwn(await lockExerciseRow(tx, id), userId);
+    const row = assertWritable(await lockExerciseRow(tx, id), userId);
     const { frameOrder, ...fields } = input;
     await writeFields(tx, userId, row, fields);
     if (frameOrder) {
@@ -242,7 +266,10 @@ export async function deleteOwnExercise(
 ): Promise<void> {
   let keys: string[] = [];
   await db.transaction(async (tx) => {
-    const row = assertOwn(await lockExerciseRow(tx, id), userId);
+    const row = assertWritable(await lockExerciseRow(tx, id), userId);
+    if (await isUsedByOthers(tx, row, userId)) {
+      throw new DomainError(EXERCISE_ERROR.IN_USE, 'Other users use this exercise');
+    }
     keys = frameKeys(row.media);
     await updateExerciseColumns(tx, id, { deletedAt: new Date() });
     await removeExerciseFromWorkouts(tx, userId, id);
@@ -261,7 +288,7 @@ export async function putFrame(
   db: Executor = getDb(),
 ): Promise<Exercise> {
   await db.transaction(async (tx) => {
-    const row = assertOwn(await lockExerciseRow(tx, id), userId);
+    const row = assertWritable(await lockExerciseRow(tx, id), userId);
     const exists = row.media.frames.some((frame) => frame.id === frameId);
     if (!exists && row.media.frames.length >= FRAME_LIMIT) {
       throw new DomainError(EXERCISE_ERROR.FRAME_LIMIT_REACHED, 'Frame limit reached');
@@ -289,7 +316,7 @@ export async function deleteFrame(
 ): Promise<Exercise> {
   let keys: string[] = [];
   await db.transaction(async (tx) => {
-    const row = assertOwn(await lockExerciseRow(tx, id), userId);
+    const row = assertWritable(await lockExerciseRow(tx, id), userId);
     const frame = row.media.frames.find((item) => item.id === frameId);
     if (!frame) throw new DomainError(EXERCISE_ERROR.FRAME_NOT_FOUND, 'Frame not found');
     keys = [frame.thumb, frame.full];

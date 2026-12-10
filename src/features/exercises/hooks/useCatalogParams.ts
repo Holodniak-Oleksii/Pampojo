@@ -18,6 +18,7 @@ function toSearch(filters: CatalogFilters): string {
   for (const muscle of filters.muscles) params.append('muscle', muscle);
   for (const item of filters.equipment) params.append('equipment', item);
   if (filters.mine) params.set('mine', '1');
+  if (filters.community) params.set('community', '1');
   if (filters.gym) params.set('gym', '1');
   const search = params.toString();
   return search ? `?${search}` : '';
@@ -38,6 +39,7 @@ export function useCatalogParams() {
       muscles: MUSCLE_GROUPS.filter((muscle) => muscles.has(muscle)),
       equipment: EQUIPMENT_LIST.filter((item) => equipment.has(item)),
       mine: current.get('mine') === '1',
+      community: current.get('mine') !== '1' && current.get('community') === '1',
       gym: current.get('gym') === '1',
     };
   }, [search]);
@@ -73,15 +75,32 @@ export function useCatalogParams() {
       (equipment: Equipment[]) => replace({ ...filters, equipment }),
       [filters, replace],
     ),
-    toggleMine: useCallback(() => replace({ ...filters, mine: !filters.mine }), [filters, replace]),
+    // "Mine" and "Community" are exclusive: turning one on turns the other off.
+    toggleMine: useCallback(
+      () => replace({ ...filters, mine: !filters.mine, community: false }),
+      [filters, replace],
+    ),
+    toggleCommunity: useCallback(
+      () => replace({ ...filters, community: !filters.community, mine: false }),
+      [filters, replace],
+    ),
     toggleGym: useCallback(() => replace({ ...filters, gym: !filters.gym }), [filters, replace]),
     clear: useCallback(
-      () => replace({ q: '', muscles: [], equipment: [], mine: false, gym: false }),
+      () =>
+        replace({ q: '', muscles: [], equipment: [], mine: false, community: false, gym: false }),
       [replace],
     ),
     /** Clears the filters but keeps the search text. */
     resetFilters: useCallback(
-      () => replace({ q: filters.q, muscles: [], equipment: [], mine: false, gym: false }),
+      () =>
+        replace({
+          q: filters.q,
+          muscles: [],
+          equipment: [],
+          mine: false,
+          community: false,
+          gym: false,
+        }),
       [filters.q, replace],
     ),
   };

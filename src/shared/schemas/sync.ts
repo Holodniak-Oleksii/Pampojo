@@ -10,6 +10,7 @@ import {
 import {
   difficultySchema,
   equipmentSchema,
+  exerciseAuthorSchema,
   exerciseFrameSchema,
   lateralitySchema,
   mechanicSchema,
@@ -113,6 +114,10 @@ export type SyncExerciseTranslation = z.infer<typeof syncExerciseTranslationSche
 export const syncExerciseSchema = z.object({
   id: z.uuid(),
   isOwn: z.boolean(),
+  isPublic: z.boolean(),
+  /** False for an exercise that the catalog, the picker and the swaps of this user must not list. */
+  isListed: z.boolean(),
+  author: exerciseAuthorSchema.nullable(),
   primaryMuscles: z.array(muscleGroupSchema),
   secondaryMuscles: z.array(muscleGroupSchema),
   equipment: z.array(equipmentSchema),

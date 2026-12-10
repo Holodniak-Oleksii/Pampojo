@@ -1200,6 +1200,70 @@ This supersedes the expanding row in "Workout builder rules".
 - The workout and exercise forms start again on each visit. Cache Components keeps a left page in a hidden Activity, so the forms remount when the page hides.
 **Why:** Lead's choices. Less noise in the list, and a new form must not show the last workout.
 
+## 2026-11-30 — Exercise substitution scope (spec 18)
+
+**Context:** `/grilling 18`. Dexie kept only the working set of exercises, so an offline swap had almost no candidates.
+**Decision:**
+- Dexie keeps the full system catalog in both locales, with no images. The prune keeps every system exercise. ADR 0005 has an amendment.
+- A swap is possible only for a session exercise with no logged sets.
+- "Equipment busy" and "No equipment" turn on the exclude chips of free weights, machines and cables. "Discomfort" gives no points for the same movement pattern. The app does not store the reason.
+- Candidates are system and own exercises of any tracking type, not the ones already in the session. With no saved gym, all equipment counts as available.
+- The sheet shows 3 suggestions, and "Show more" shows up to 10. With none, the user can choose from the catalog picker.
+- "Replace in workout" keeps sets, reps and notes, and clears the target weight. Set logs record `substitutedFromExerciseId` in both actions.
+- The session entry stores `substitutedFrom`, so the session, the summary and history show "instead of <name>".
+**Why:** Lead's choices. The gym day must work offline, and history must show what the user did.
+
+## 2026-11-30 — Exercise substitution design (spec 18)
+
+**Context:** `/design 18`; canvas boards D18.1–D18.14. A test of the ranking on the seed catalog put Push-Up first for Bench Press, and "Discomfort" did not change the list.
+**Decision:**
+- The score gets +2 for the same tracking type. "Discomfort" gives −6, not 0, for the same movement pattern.
+- The swap sheet uses the dark session theme. An on exclude chip has the accent outline, a `ban` icon and a line-through label.
+- A suggestion shows the muscles and "Потрібно: …" with full item names, as on the details page.
+- The actions show after a choice, in a footer fixed to the bottom. On desktop the sheet is a 560px dialog.
+- The exercise list gets a swap icon button per row with no logged sets. The current exercise gets an outlined "Замінити вправу".
+- The empty state and the hint before a choice get new copy. History shows the swap through the spec 10 summary.
+**Why:** Lead's approval of the boards and of the ranking changes. The suggestions must match the reason on real data.
+
+## 2026-11-30 — Exercise substitution plan choices (spec 18)
+
+**Context:** `/scratch 18`. The server rejects a session entry that changes its exercise, and session entries do not point at workout exercises.
+**Decision:**
+- A swap puts a new entry with a new id at the same position. The server rule for entries does not change.
+- `putSet` copies `substitutedFromExerciseId` from the session entry. The set write contract does not change. Set log responses and pull get the field.
+- "Replace in workout" changes the first workout exercise with the planned exercise.
+- `SYNC_DOWNLOAD_VERSION` goes from 1 to 2, so each device downloads the full catalog once.
+**Why:** Lead's choices. No change to the server entry rule or the set write, and no new protocol.
+
+## 2026-12-10 — Public exercises (spec 30)
+
+**Context:** `/grilling 30`. Own exercises are private, and spec 19 shares only workouts, as copies.
+**Decision:**
+- A checkbox in the exercise form publishes an own exercise at once, after a confirmation dialog. There is no review.
+- Other users use the same row, not a copy. The author can edit every field except the tracking type.
+- If another user has the exercise in a workout or a session, the author cannot unpublish or delete it (409 `EXERCISE_IN_USE`).
+- The server accepts a reference to an exercise that stopped being public while the device was offline. The exercise is then in use.
+- A public exercise stays when its author's account is deleted. It shows "Deleted user" and does not become a system exercise.
+- Community exercises show in the catalog, the picker, the swap suggestions and the gym filter, with a "Community" badge and chip and the author's avatar and name.
+- Devices keep all community exercises in Dexie. Names do not need to be unique among public exercises.
+**Why:** Lead's choices. Users add to the common catalog, and no author can break the workouts or history of other users.
+
+## 2026-12-10 — Public exercises plan choices (spec 30)
+
+**Context:** `/scratch 30`. "System" means `owner_id is null` now, and the owner foreign key deletes exercises with the account.
+**Decision:**
+- Spec 30 has no `/design` pass. The UI uses existing components (checkbox, `ConfirmDialog`, chip and badge styles, `EmojiAvatar`, `EmptyState`).
+- `exercise` gets `is_public` and `published_at`. `published_at` is the first publish time and is never cleared. A system exercise has no owner and no `published_at`.
+- The owner foreign key becomes `on delete set null`. A `before delete` trigger on `user` deletes the user's exercises that were never public.
+- Photos of public exercises stay in the private bucket. The server signs URLs for every user who can read the exercise.
+**Why:** Lead's choices. A reference to a once-public exercise stays valid, and an orphan public exercise never becomes a system exercise.
+
+## 2026-12-10 — Reference to a once-public exercise (spec 30 review)
+
+**Context:** `/review 30`, finding 1. A workout or a session can point at any exercise that was public once, also after the unpublish. A user who kept the id can add the exercise through the API, read the author's later edits, and block its delete.
+**Decision:** Keep the rule. This is an accepted risk.
+**Why:** Lead's choice. Only a user who saw the exercise while it was public knows its id. The rule keeps offline references valid (AC13).
+
 ## Open questions
 
 Raise these during `/grilling` of the listed spec.

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { createExercise, updateExercise } from '@/api/exercises';
+import { createExercise, updateExercise, useExerciseUsageQuery } from '@/api/exercises';
 import { ApiError } from '@/api/http';
 import { getExerciseMock } from '@/test/mocks';
 import { render } from '@/test/render';
@@ -14,10 +14,14 @@ vi.mock('@/api/exercises', async (importOriginal) => ({
   updateExercise: vi.fn(),
   uploadFrame: vi.fn(),
   deleteFrame: vi.fn(),
+  useExerciseUsageQuery: vi.fn(),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(useExerciseUsageQuery).mockReturnValue({ data: false } as ReturnType<
+    typeof useExerciseUsageQuery
+  >);
 });
 
 afterEach(() => {
@@ -277,5 +281,83 @@ describe('ExerciseForm', () => {
 
     await vi.waitFor(() => expect(updateExercise).toHaveBeenCalled());
     expect(vi.mocked(updateExercise).mock.calls[0]?.[1]).toMatchObject({ gymEquipment: [] });
+  });
+
+  describe('public exercise (spec 30)', () => {
+    it('asks before a publish, and Cancel saves nothing and keeps the values (AC1, AC3)', async () => {
+      vi.mocked(createExercise).mockImplementation(async (id) =>
+        getExerciseMock({ id, isOwn: true, isPublic: true }),
+      );
+      const screen = await render(<ExerciseForm mode="create" />);
+      await fillRequired(screen);
+      await screen.getByRole('checkbox', { name: 'Public exercise' }).click();
+      await screen.getByRole('button', { name: 'Save' }).click();
+
+      await expect
+        .element(screen.getByRole('dialog', { name: 'Publish this exercise?' }))
+        .toBeVisible();
+      await screen
+        .getByRole('dialog', { name: 'Publish this exercise?' })
+        .getByRole('button', { name: 'Cancel' })
+        .click();
+      expect(createExercise).not.toHaveBeenCalled();
+      await expect.element(screen.getByLabelText('Name')).toHaveValue('Cable Hug');
+      await expect.element(screen.getByRole('checkbox', { name: 'Public exercise' })).toBeChecked();
+
+      await screen.getByRole('button', { name: 'Save' }).click();
+      await screen.getByRole('button', { name: 'Publish' }).click();
+      await vi.waitFor(() => expect(push).toHaveBeenCalled());
+      expect(vi.mocked(createExercise).mock.calls[0]?.[1]).toMatchObject({ isPublic: true });
+    });
+
+    it('locks tracking while the exercise is public (AC7)', async () => {
+      const screen = await render(
+        <ExerciseForm mode="edit" exercise={getExerciseMock({ isOwn: true, isPublic: true })} />,
+      );
+      await expect.element(screen.getByLabelText('Tracking')).toBeDisabled();
+      await expect
+        .element(screen.getByText("You can't change tracking for a public exercise."))
+        .toBeVisible();
+    });
+
+    it('locks tracking of a private exercise that other people use (review 30)', async () => {
+      vi.mocked(useExerciseUsageQuery).mockReturnValue({ data: true } as ReturnType<
+        typeof useExerciseUsageQuery
+      >);
+      const screen = await render(
+        <ExerciseForm mode="edit" exercise={getExerciseMock({ isOwn: true, isPublic: false })} />,
+      );
+      await expect.element(screen.getByLabelText('Tracking')).toBeDisabled();
+      await expect.element(screen.getByText('Other people use this exercise')).toBeVisible();
+      await expect
+        .element(screen.getByRole('checkbox', { name: 'Public exercise' }))
+        .not.toBeDisabled();
+    });
+
+    it('keeps the checkbox on and disabled while other people use the exercise (AC10)', async () => {
+      vi.mocked(useExerciseUsageQuery).mockReturnValue({ data: true } as ReturnType<
+        typeof useExerciseUsageQuery
+      >);
+      const screen = await render(
+        <ExerciseForm mode="edit" exercise={getExerciseMock({ isOwn: true, isPublic: true })} />,
+      );
+      const checkbox = screen.getByRole('checkbox', { name: 'Public exercise' });
+      await expect.element(checkbox).toBeChecked();
+      await expect.element(checkbox).toBeDisabled();
+      await expect.element(screen.getByText('Other people use this exercise')).toBeVisible();
+    });
+
+    it('shows the in-use hint when the server refuses an unpublish (AC10)', async () => {
+      vi.mocked(updateExercise).mockRejectedValueOnce(new ApiError('EXERCISE_IN_USE', 409));
+      const screen = await render(
+        <ExerciseForm mode="edit" exercise={getExerciseMock({ isOwn: true, isPublic: true })} />,
+      );
+      await screen.getByRole('checkbox', { name: 'Public exercise' }).click();
+      await screen.getByRole('button', { name: 'Save' }).click();
+
+      await expect.element(screen.getByText('Other people use this exercise')).toBeVisible();
+      await expect.element(screen.getByRole('checkbox', { name: 'Public exercise' })).toBeChecked();
+      expect(push).not.toHaveBeenCalled();
+    });
   });
 });

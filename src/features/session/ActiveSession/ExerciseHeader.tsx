@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Info } from 'lucide-react';
+import { ArrowLeftRight, ChevronRight, Info } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { ExerciseImage } from '@/features/exercises/ExerciseImage';
@@ -40,9 +40,14 @@ export function useSetText() {
 export function ExerciseHeader({
   entry,
   last,
+  canSwap = false,
+  onSwap,
 }: {
   entry: SessionExercise;
   last: LastPerformance | null | undefined;
+  /** True while the entry has no logged sets (spec 18). */
+  canSwap?: boolean;
+  onSwap?: () => void;
 }) {
   const { t } = useTranslation();
   const setText = useSetText();
@@ -66,6 +71,11 @@ export function ExerciseHeader({
           <h1 className="text-lg leading-tight font-extrabold lg:text-3xl">
             {entry.exercise.name}
           </h1>
+          {entry.substitutedFrom ? (
+            <span className="text-sm text-muted-foreground">
+              {t('instead of {{name}}', { name: entry.substitutedFrom.name })}
+            </span>
+          ) : null}
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <Info aria-hidden="true" className="size-[15px]" />
             {t('How to do it')}
@@ -73,6 +83,16 @@ export function ExerciseHeader({
         </div>
         <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-planned" />
       </Link>
+      {canSwap && onSwap ? (
+        <button
+          type="button"
+          onClick={onSwap}
+          className="mt-1.5 inline-flex h-11 items-center gap-2 self-start rounded-[4px] border border-border-strong pr-3 pl-2.5 text-[15px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowLeftRight aria-hidden="true" className="size-[18px]" />
+          {t('Swap exercise')}
+        </button>
+      ) : null}
       {entry.exercise.laterality === 'unilateral' ? (
         <span className="text-sm text-muted-foreground">{t('per side')}</span>
       ) : null}

@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useExerciseUsageQuery } from '@/api/exercises';
 import { getExerciseMock } from '@/test/mocks';
 import { render } from '@/test/render';
 import { CATALOG_QUERY_STORAGE_KEY } from '../../constants';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/api/exercises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/exercises')>()),
+  useExerciseUsageQuery: vi.fn(),
+}));
 
 const frame = (n: number) => ({
   id: `00000000-0000-4000-8000-00000000000${n}`,
@@ -26,6 +31,9 @@ function mockReducedMotion(reduce: boolean) {
 
 beforeEach(() => {
   sessionStorage.clear();
+  vi.mocked(useExerciseUsageQuery).mockReturnValue({ data: false } as ReturnType<
+    typeof useExerciseUsageQuery
+  >);
 });
 
 afterEach(() => {
@@ -240,5 +248,52 @@ describe('ExerciseDetails', () => {
     await expect
       .element(screen.getByRole('img', { name: 'Bench Press, frame 1 of 3' }))
       .toBeInTheDocument();
+  });
+
+  describe('public exercise (spec 30)', () => {
+    it('shows the author of a community exercise and only Duplicate as my own (AC4)', async () => {
+      mockReducedMotion(false);
+      const screen = await render(
+        <ExerciseDetails
+          exercise={getExerciseMock({
+            isOwn: false,
+            isPublic: true,
+            author: {
+              deleted: false,
+              displayName: 'John Smith',
+              avatarEmoji: 'fox',
+              avatarColor: 2,
+            },
+          })}
+        />,
+      );
+      await expect.element(screen.getByText('By John Smith')).toBeVisible();
+      await expect.element(screen.getByRole('img', { name: /fox/i })).toBeVisible();
+      await expect.element(screen.getByRole('link', { name: 'Duplicate as my own' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Edit' }).elements()).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'Delete' }).elements()).toHaveLength(0);
+    });
+
+    it('shows Deleted user when the author is gone', async () => {
+      mockReducedMotion(false);
+      const screen = await render(
+        <ExerciseDetails
+          exercise={getExerciseMock({ isOwn: false, isPublic: true, author: { deleted: true } })}
+        />,
+      );
+      await expect.element(screen.getByText('Deleted user')).toBeVisible();
+    });
+
+    it('disables Delete with a hint while other people use the exercise (AC10)', async () => {
+      mockReducedMotion(false);
+      vi.mocked(useExerciseUsageQuery).mockReturnValue({ data: true } as ReturnType<
+        typeof useExerciseUsageQuery
+      >);
+      const screen = await render(
+        <ExerciseDetails exercise={getExerciseMock({ isOwn: true, isPublic: true })} />,
+      );
+      await expect.element(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+      await expect.element(screen.getByText('Other people use this exercise')).toBeVisible();
+    });
   });
 });

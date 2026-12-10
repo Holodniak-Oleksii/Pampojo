@@ -11,7 +11,7 @@ afterEach(async () => {
   await resetLocalDbs();
 });
 
-const filters = { q: '', muscles: [], equipment: [], mine: false, gym: false };
+const filters = { q: '', muscles: [], equipment: [], mine: false, community: false, gym: false };
 
 describe('searchLocalExercises', () => {
   it('matches the normalized name and aliases, prefix first (AC11)', async () => {

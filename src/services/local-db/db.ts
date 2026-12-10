@@ -84,9 +84,18 @@ export interface LocalWorkout extends Omit<SyncWorkout, 'deletedAt'> {
 
 export type LocalScheduleRule = Omit<SyncScheduleRule, 'deletedAt'>;
 
-/** `isOwn` is a number because IndexedDB cannot index booleans. */
-export interface LocalExercise extends Omit<SyncExercise, 'isOwn'> {
+/**
+ * `isOwn` is a number because IndexedDB cannot index booleans. The spec 30 fields are optional:
+ * rows from before it lack them until the next full download.
+ */
+export interface LocalExercise extends Omit<
+  SyncExercise,
+  'isOwn' | 'isPublic' | 'isListed' | 'author'
+> {
   isOwn: 0 | 1;
+  isPublic?: SyncExercise['isPublic'];
+  isListed?: SyncExercise['isListed'];
+  author?: SyncExercise['author'];
 }
 
 export type LocalMeasurement = Measurement;
