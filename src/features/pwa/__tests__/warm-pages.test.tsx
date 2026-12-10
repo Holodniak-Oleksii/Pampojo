@@ -107,7 +107,7 @@ describe('offlineTargets (spec 17 AC6, AC9)', () => {
     await resetLocalDbs();
   });
 
-  it('lists live workouts, live exercises, measurement types and the images in use', async () => {
+  it('lists live workouts, own and used exercises, measurement types and the images in use', async () => {
     const db = openLocalDb(crypto.randomUUID());
     const used = localExercise('Bench Press', {
       frames: [{ id: null, thumbUrl: 'https://s/t1.webp', fullUrl: 'https://s/f1.webp' }],
@@ -115,8 +115,9 @@ describe('offlineTargets (spec 17 AC6, AC9)', () => {
     const unused = localExercise('Plank', {
       frames: [{ id: null, thumbUrl: 'https://s/t2.webp', fullUrl: 'https://s/f2.webp' }],
     });
+    const own = localExercise('My Press', { isOwn: 1 });
     const gone = localExercise('Old', { deletedAt: '2026-11-01T10:00:00.000Z' });
-    await db.exercises.bulkPut([used, unused, gone]);
+    await db.exercises.bulkPut([used, unused, own, gone]);
     const exercise = {
       id: crypto.randomUUID(),
       exerciseId: used.id,
@@ -153,7 +154,7 @@ describe('offlineTargets (spec 17 AC6, AC9)', () => {
       [
         '/library/workouts/w1',
         `/library/exercises/${used.id}`,
-        `/library/exercises/${unused.id}`,
+        `/library/exercises/${own.id}`,
         ...MEASUREMENT_TYPES.map((type) => `/profile/measurements/${type}`),
       ].sort(),
     );
