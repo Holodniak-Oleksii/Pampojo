@@ -168,6 +168,13 @@ The structure is unchanged: Calendar, Library, Play, Progress, Profile.
 - **Rest timer:** a ring that drains linearly in the accent. On mobile it sits in a bar docked to the bottom, and on desktop in a panel in the right column. Past zero the ring is full and the time counts up in the accent.
 - **Session bar:** a dark bar above the bottom nav (top of the sidebar on desktop) while a session runs in the background. It shows the name, the rest or elapsed time, and "Повернутися".
 
+### Swap (spec 18)
+
+- **Toggle chip:** on is a 1.5px accent outline with an accent check before the label. Off is a 1px divider outline.
+- **Exclude chip:** on has the accent outline, a lucide `ban` icon in the accent and a line-through label, because a check would read as "available".
+- **Single choice in a list:** the diamond is a planned outline, or a light fill with a dark check when selected. The selected row gets the input fill.
+- **"замість <name>":** a 14px secondary line under the exercise name.
+
 ### Icons
 
 - Lucide for everything generic.

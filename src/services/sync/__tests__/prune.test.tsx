@@ -3,6 +3,7 @@ import { SYNC_MUTATION_TYPE } from '@/constants/sync';
 import { addDays } from '@/shared/plan/occurrences';
 import { openLocalDb } from '@/services/local-db';
 import { enqueue } from '@/services/local-db/outbox';
+import { localExercise } from '@/test/local-data';
 import { localSession, localSet, resetLocalDbs } from '@/test/local-session';
 import { pruneLocal } from '../prune';
 
@@ -46,5 +47,18 @@ describe('pruneLocal', () => {
       [pending.id, recent.id, running.id].sort(),
     );
     expect((await db.setLogs.toArray()).map((row) => row.sessionId)).toEqual([recent.id]);
+  });
+
+  it('keeps every exercise, also the ones nothing uses (spec 18)', async () => {
+    const db = openLocalDb(crypto.randomUUID());
+    const unused = localExercise('Unused System Exercise');
+    const own = localExercise('Unused Own Exercise', { isOwn: 1 });
+    await db.exercises.bulkPut([unused, own]);
+
+    await pruneLocal(db, today);
+
+    expect((await db.exercises.toArray()).map((row) => row.id).sort()).toEqual(
+      [unused.id, own.id].sort(),
+    );
   });
 });

@@ -1,7 +1,8 @@
 'use client';
 
+import { Check } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OfflineNotice } from '@/components/OfflineNotice';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,13 @@ export interface ExercisePickerProps {
   onAdd: (items: ExerciseListItem[]) => void;
   /** Extra classes for the sheet, such as the session theme. */
   className?: string;
+  /** `single` keeps one pick and shows `footer` in place of the add button (the swap, spec 18). */
+  selection?: 'multi' | 'single';
+  title?: string;
+  footer?: (picked: ExerciseListItem | null) => ReactNode;
 }
+
+type BodyProps = Pick<ExercisePickerProps, 'room' | 'onAdd' | 'selection' | 'title' | 'footer'>;
 
 export function ExercisePicker({
   open,
@@ -36,6 +43,9 @@ export function ExercisePicker({
   room,
   onAdd,
   className,
+  selection = 'multi',
+  title,
+  footer,
 }: ExercisePickerProps) {
   const { t } = useTranslation();
   const viewport = useVisualViewport();
@@ -56,28 +66,38 @@ export function ExercisePicker({
           className,
         )}
       >
-        {open ? <PickerBody room={room} onAdd={onAdd} /> : null}
+        {open ? (
+          <PickerBody
+            room={room}
+            onAdd={onAdd}
+            selection={selection}
+            title={title}
+            footer={footer}
+          />
+        ) : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function PickerBody({ room, onAdd }: Pick<ExercisePickerProps, 'room' | 'onAdd'>) {
+function PickerBody({ room, onAdd, selection = 'multi', title, footer }: BodyProps) {
   const { t } = useTranslation();
   const { sentinel, ...catalog } = usePickerCatalog();
   const line = useExerciseLine();
   const localCatalog = useLocalCatalog();
   const [picked, setPicked] = useState<ExerciseListItem[]>([]);
 
+  const single = selection === 'single';
+
   function toggle(item: ExerciseListItem) {
-    setPicked((current) =>
-      current.some((pick) => pick.id === item.id)
-        ? current.filter((pick) => pick.id !== item.id)
-        : [...current, item],
-    );
+    setPicked((current) => {
+      if (current.some((pick) => pick.id === item.id))
+        return current.filter((pick) => pick.id !== item.id);
+      return single ? [item] : [...current, item];
+    });
   }
 
-  const full = picked.length >= room;
+  const full = !single && picked.length >= room;
 
   function blurSearch() {
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
@@ -86,7 +106,9 @@ function PickerBody({ room, onAdd }: Pick<ExercisePickerProps, 'room' | 'onAdd'>
   return (
     <>
       <SheetHeader className="px-4 pt-4 pb-1">
-        <SheetTitle className="text-[22px] font-extrabold">{t('Add exercises')}</SheetTitle>
+        <SheetTitle className="text-[22px] font-extrabold">
+          {title ?? t('Add exercises')}
+        </SheetTitle>
       </SheetHeader>
       <div className="flex gap-2 px-4 pt-2 pb-3">
         <Input
@@ -159,7 +181,14 @@ function PickerBody({ room, onAdd }: Pick<ExercisePickerProps, 'room' | 'onAdd'>
                       onClick={() => toggle(item)}
                       className="flex size-14 shrink-0 items-center justify-center self-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50"
                     >
-                      {selected ? (
+                      {selected && single ? (
+                        <span
+                          aria-hidden="true"
+                          className="flex size-[22px] rotate-45 items-center justify-center rounded-[2px] bg-foreground text-background"
+                        >
+                          <Check className="size-3.5 -rotate-45" strokeWidth={3} />
+                        </span>
+                      ) : selected ? (
                         <span
                           aria-hidden="true"
                           className="flex size-6 rotate-45 items-center justify-center rounded-[4px] bg-primary text-primary-foreground"
@@ -185,14 +214,18 @@ function PickerBody({ room, onAdd }: Pick<ExercisePickerProps, 'room' | 'onAdd'>
         ) : null}
       </div>
       <div className="absolute inset-x-0 bottom-0 border-t border-border-strong bg-background px-4 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <Button
-          className="w-full"
-          size="lg"
-          disabled={picked.length === 0}
-          onClick={() => onAdd(picked)}
-        >
-          {t('Add {{count}} exercises', { count: picked.length })}
-        </Button>
+        {single ? (
+          footer?.(picked[0] ?? null)
+        ) : (
+          <Button
+            className="w-full"
+            size="lg"
+            disabled={picked.length === 0}
+            onClick={() => onAdd(picked)}
+          >
+            {t('Add {{count}} exercises', { count: picked.length })}
+          </Button>
+        )}
       </div>
     </>
   );

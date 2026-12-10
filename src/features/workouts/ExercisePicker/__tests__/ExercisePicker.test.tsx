@@ -85,6 +85,32 @@ describe('ExercisePicker', () => {
     ]);
   });
 
+  it('single mode keeps one pick and renders the footer (spec 18 AC8)', async () => {
+    const screen = await render(
+      <ExercisePicker
+        open
+        onOpenChange={vi.fn()}
+        room={0}
+        onAdd={vi.fn()}
+        selection="single"
+        title="Choose from catalog"
+        footer={(picked) => <p>Picked: {picked?.name ?? 'none'}</p>}
+      />,
+    );
+    await expect
+      .element(screen.getByRole('heading', { name: 'Choose from catalog' }))
+      .toBeVisible();
+    await expect.element(screen.getByText('Picked: none')).toBeVisible();
+    const bench = screen.getByRole('button', { name: /^Bench Press/ });
+    const fly = screen.getByRole('button', { name: /^Dumbbell Fly/ });
+    await bench.click();
+    await fly.click();
+    await expect.element(fly).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(bench).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(screen.getByText('Picked: Dumbbell Fly')).toBeVisible();
+    expect(screen.container.textContent).not.toContain('Add 1 exercises');
+  });
+
   it('stops at the room left in the workout', async () => {
     const screen = await render(
       <ExercisePicker open onOpenChange={vi.fn()} room={1} onAdd={vi.fn()} />,

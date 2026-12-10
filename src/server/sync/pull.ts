@@ -259,6 +259,7 @@ const PHASES: Record<SyncPhase, PhaseFn> = {
         durationSec: row.duration_sec,
         distanceM: row.distance_m,
         completedAt: iso(row.completed_at),
+        substitutedFromExerciseId: row.substituted_from_exercise_id,
         deletedAt: isoOrNull(row.deleted_at),
       });
     }

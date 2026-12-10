@@ -149,6 +149,38 @@ export async function findExerciseRow(
   return rows[0];
 }
 
+export interface SubstitutionRow extends Record<string, unknown> {
+  id: string;
+  owner_id: string | null;
+  name: string;
+  primary_muscles: string[];
+  secondary_muscles: string[];
+  equipment: string[];
+  movement_pattern: string | null;
+  mechanic: string | null;
+  laterality: string | null;
+  tracking_type: string;
+  difficulty: number | null;
+  popularity: number | null;
+  media: ExerciseMedia;
+  gym_equipment: string[][];
+}
+
+/** Every exercise the user can see: the candidates of a swap (spec 18), one query. */
+export async function listSubstitutionRows(
+  db: Executor,
+  input: { userId: string; locale: Locale },
+): Promise<SubstitutionRow[]> {
+  const rows = await db.execute<SubstitutionRow>(sql`
+    select e.id, e.owner_id, coalesce(tr.name, tf.name) as name, e.primary_muscles,
+      e.secondary_muscles, e.equipment, e.movement_pattern, e.mechanic, e.laterality,
+      e.tracking_type, e.difficulty, e.popularity, e.media, e.gym_equipment
+    from exercise e
+    ${translationJoins(input.locale)}
+    where ${visibleTo(input.userId)}`);
+  return [...rows];
+}
+
 // ---- Writes (spec 07). Every function runs inside the caller's transaction.
 
 export interface LockedExercise extends Record<string, unknown> {

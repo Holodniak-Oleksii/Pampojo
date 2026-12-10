@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { exercise, setLog, user, workoutSession } from '@/server/db/schema';
+import { exercise, profile, setLog, user, workoutSession } from '@/server/db/schema';
 import { getDb } from '@/server/db/client';
 import { deleteOwnExercise } from '@/server/exercises/write-service';
 import { DomainError } from '@/server/http/errors';
+import { getExerciseProgress, listProgressExercises } from '@/server/progress/service';
 import { putWorkout } from '@/server/workouts/service';
 import {
   putSessionInputSchema,
@@ -35,7 +36,7 @@ vi.mock('@/server/storage', async (importOriginal) => ({
 }));
 vi.setConfig({ testTimeout: 60_000 });
 
-const slugs = ['barbell-bench-press', 'plank'];
+const slugs = ['barbell-bench-press', 'plank', 'dumbbell-bench-press'];
 const ex: Record<string, string> = {};
 
 beforeAll(async () => {
@@ -433,6 +434,116 @@ describe('deleting an own exercise', () => {
       expect((await getSession(userId, done, tx)).setLogs).toHaveLength(0);
       const plan = (await getSession(userId, running, tx)).exercises;
       expect(plan.map((item) => item.exerciseId)).toEqual([ex['plank']]);
+    });
+  });
+});
+
+describe('swaps (spec 18)', () => {
+  /** The plan with the press entry replaced by a dumbbell press entry under a new id. */
+  function swapped(input: PutSessionInput, press: Entry) {
+    const dumbbell = ex['dumbbell-bench-press']!;
+    const entry = {
+      ...input.exercises[0]!,
+      id: randomUUID(),
+      exerciseId: dumbbell,
+      targetWeightKg: null,
+      exercise: { ...input.exercises[0]!.exercise, id: dumbbell, name: 'Dumbbell Bench Press' },
+      substitutedFromExerciseId: press.exerciseId,
+      substitutedFrom: { id: press.exerciseId, name: 'Bench Press' },
+    };
+    const exercises = input.exercises.map((item) => (item.id === press.id ? entry : item));
+    return { entry, exercises };
+  }
+
+  it('putSet copies substitutedFromExerciseId from the entry (AC4)', async () => {
+    await withRollback(async (tx) => {
+      const { userId, sessionId, input, press } = await bench(tx);
+      const { entry, exercises } = swapped(input, press);
+      await patchSession(userId, sessionId, { exercises }, tx);
+
+      const set = await putSet(
+        userId,
+        randomUUID(),
+        setInput(sessionId, {
+          id: entry.id,
+          exerciseId: entry.exerciseId,
+          trackingType: 'weight_reps',
+        }),
+        tx,
+      );
+
+      expect(set).toMatchObject({
+        exerciseId: ex['dumbbell-bench-press'],
+        substitutedFromExerciseId: press.exerciseId,
+      });
+      const session = await getSession(userId, sessionId, tx);
+      expect(session.exercises[0]).toMatchObject({
+        substitutedFromExerciseId: press.exerciseId,
+        substitutedFrom: { id: press.exerciseId, name: 'Bench Press' },
+      });
+      expect(session.setLogs[0]?.substitutedFromExerciseId).toBe(press.exerciseId);
+    });
+  });
+
+  it('rejects an unknown planned exercise', async () => {
+    await withRollback(async (tx) => {
+      const { userId, sessionId, input, press } = await bench(tx);
+      const unknown = randomUUID();
+      const { exercises } = swapped(input, press);
+      const broken = exercises.map((item) =>
+        item.substitutedFromExerciseId
+          ? {
+              ...item,
+              substitutedFromExerciseId: unknown,
+              substitutedFrom: { id: unknown, name: 'Ghost' },
+            }
+          : item,
+      );
+      expect(await codeOf(patchSession(userId, sessionId, { exercises: broken }, tx))).toBe(
+        'VALIDATION_FAILED',
+      );
+    });
+  });
+
+  it('progress counts the performed exercise only (AC10)', async () => {
+    await withRollback(async (tx) => {
+      const { userId, sessionId, input, press } = await bench(tx);
+      await tx.insert(profile).values({
+        userId,
+        displayName: 'Test',
+        avatarEmoji: 'fox',
+        avatarColor: 1,
+        sex: 'male',
+        birthDate: '1990-05-15',
+        heightCm: 180,
+        timeZone: 'UTC',
+        onboardingCompletedAt: new Date(),
+      });
+      const { entry, exercises } = swapped(input, press);
+      await patchSession(userId, sessionId, { exercises }, tx);
+      await putSet(
+        userId,
+        randomUUID(),
+        setInput(sessionId, {
+          id: entry.id,
+          exerciseId: entry.exerciseId,
+          trackingType: 'weight_reps',
+        }),
+        tx,
+      );
+      await patchSession(
+        userId,
+        sessionId,
+        { status: 'completed', finishedAt: new Date().toISOString() },
+        tx,
+      );
+
+      const trained = await listProgressExercises(userId, 'en', tx);
+      expect(trained.items.map((item) => item.exerciseId)).toEqual([ex['dumbbell-bench-press']]);
+      const planned = await getExerciseProgress(userId, 'en', press.exerciseId, 'all', tx);
+      const performed = await getExerciseProgress(userId, 'en', entry.exerciseId, 'all', tx);
+      expect(planned.points).toEqual([]);
+      expect(performed.points).toHaveLength(1);
     });
   });
 });

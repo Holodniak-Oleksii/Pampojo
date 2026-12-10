@@ -68,7 +68,7 @@ export function knownTrackingType(value: string): TrackingType {
   return trackingType;
 }
 
-function requirements(groups: readonly string[][]): GymEquipment[][] {
+export function requirements(groups: readonly string[][]): GymEquipment[][] {
   return groups
     .map((group) => only<GymEquipment>(GYM_EQUIPMENT_KEYS, group))
     .filter((group) => group.length > 0);
