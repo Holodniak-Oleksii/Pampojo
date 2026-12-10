@@ -6,6 +6,7 @@ import type { Db } from '@/server/db/client';
 import { exercise, exerciseTranslation } from '@/server/db/schema';
 import { touch } from '@/server/db/utils';
 import type { ExerciseMedia } from '@/shared/schemas/exercise';
+import { listedSql, readableSql, usedByOthersSql } from './visibility';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type Executor = Db | Tx;
@@ -30,6 +31,8 @@ export interface ListExerciseRowsInput {
   pattern: string | null;
   /** Own exercises only (the "Mine" chip). */
   mine: boolean;
+  /** Public exercises of other users only (the "Community" chip, spec 30). */
+  community: boolean;
   /** Only exercises the user's saved gym allows; ignored without a saved gym. */
   gym: boolean;
   offset: number;
@@ -43,6 +46,7 @@ export interface ExerciseListRow extends Record<string, unknown> {
   equipment: string[];
   media: ExerciseMedia;
   owner_id: string | null;
+  is_public: boolean;
   section: string | null;
   gym_equipment: string[][];
   tracking_type: string;
@@ -53,9 +57,6 @@ export interface ExerciseListRow extends Record<string, unknown> {
 export const translationJoins = (locale: Locale) => sql`
   left join exercise_translation tr on tr.exercise_id = e.id and tr.locale = ${locale}
   left join exercise_translation tf on tf.exercise_id = e.id and tf.locale <> ${locale}`;
-
-const visibleTo = (userId: string) =>
-  sql`(e.owner_id is null or e.owner_id = ${userId}) and e.deleted_at is null`;
 
 /** One query for any page size: filters, section or rank, order and paging all happen in SQL. */
 export async function listExerciseRows(
@@ -91,16 +92,18 @@ export async function listExerciseRows(
       : sql`${rank}, e.popularity desc nulls last, ${name}, e.id`;
 
   const rows = await db.execute<ExerciseListRow>(sql`
-    select e.id, ${name} as name, e.primary_muscles, e.equipment, e.media, e.owner_id,
+    select e.id, ${name} as name, e.primary_muscles, e.equipment, e.media, e.owner_id, e.is_public,
       e.gym_equipment, e.tracking_type, e.laterality, ${input.q === null ? section : sql`null`} as section
     from exercise e
     ${translationJoins(input.locale)}
     left join gym_profile gp on gp.user_id = ${input.userId}
-    where ${visibleTo(input.userId)}
+    where ${listedSql(input.userId)}
       and (cardinality(${muscles}) = 0 or e.primary_muscles && ${muscles})
       and (cardinality(${textArray(input.equipment)}) = 0 or e.equipment && ${textArray(input.equipment)})
       and (${input.pattern}::text is null or e.movement_pattern = ${input.pattern})
       and (${input.mine}::boolean = false or e.owner_id = ${input.userId})
+      and (${input.community}::boolean = false
+        or (e.is_public and e.owner_id is distinct from ${input.userId}))
       and ${gym}
       and ${search}
     order by ${order}
@@ -122,6 +125,12 @@ export interface ExerciseRow extends Record<string, unknown> {
   media: ExerciseMedia;
   source_exercise_id: string | null;
   gym_equipment: string[][];
+  is_public: boolean;
+  published_at: Date | string | null;
+  in_use: boolean;
+  display_name: string | null;
+  avatar_emoji: string | null;
+  avatar_color: number | null;
   name: string;
   aliases: string[];
   description: string;
@@ -136,7 +145,11 @@ export async function findExerciseRow(
   const rows = await db.execute<ExerciseRow>(sql`
     select e.id, e.owner_id, e.primary_muscles, e.secondary_muscles, e.equipment,
       e.movement_pattern, e.mechanic, e.laterality, e.tracking_type, e.difficulty, e.media,
-      e.source_exercise_id, e.gym_equipment,
+      e.source_exercise_id, e.gym_equipment, e.is_public, e.published_at,
+      -- Only a once-public exercise can have other users; the case skips the scan for the rest.
+      case when e.owner_id = ${input.userId} and e.published_at is not null
+        then ${usedByOthersSql(input.userId)} else false end as in_use,
+      p.display_name, p.avatar_emoji, p.avatar_color,
       coalesce(tr.name, tf.name) as name,
       coalesce(tr.aliases, tf.aliases) as aliases,
       coalesce(tr.description, tf.description) as description,
@@ -144,7 +157,8 @@ export async function findExerciseRow(
       coalesce(tr.common_mistakes, tf.common_mistakes) as common_mistakes
     from exercise e
     ${translationJoins(input.locale)}
-    where e.id = ${input.id} and ${visibleTo(input.userId)}
+    left join profile p on p.user_id = e.owner_id
+    where e.id = ${input.id} and ${readableSql(input.userId)}
     limit 1`);
   return rows[0];
 }
@@ -152,6 +166,7 @@ export async function findExerciseRow(
 export interface SubstitutionRow extends Record<string, unknown> {
   id: string;
   owner_id: string | null;
+  is_public: boolean;
   name: string;
   primary_muscles: string[];
   secondary_muscles: string[];
@@ -166,18 +181,22 @@ export interface SubstitutionRow extends Record<string, unknown> {
   gym_equipment: string[][];
 }
 
-/** Every exercise the user can see: the candidates of a swap (spec 18), one query. */
+/**
+ * The listed exercises, the candidates of a swap (spec 18), in one query. The planned row comes too
+ * when the user can only read it, so a swap from a former public exercise still works (spec 30).
+ */
 export async function listSubstitutionRows(
   db: Executor,
-  input: { userId: string; locale: Locale },
+  input: { userId: string; locale: Locale; plannedId: string },
 ): Promise<SubstitutionRow[]> {
   const rows = await db.execute<SubstitutionRow>(sql`
-    select e.id, e.owner_id, coalesce(tr.name, tf.name) as name, e.primary_muscles,
+    select e.id, e.owner_id, e.is_public, coalesce(tr.name, tf.name) as name, e.primary_muscles,
       e.secondary_muscles, e.equipment, e.movement_pattern, e.mechanic, e.laterality,
       e.tracking_type, e.difficulty, e.popularity, e.media, e.gym_equipment
     from exercise e
     ${translationJoins(input.locale)}
-    where ${visibleTo(input.userId)}`);
+    where ${listedSql(input.userId)}
+      or (e.id = ${input.plannedId} and ${readableSql(input.userId)})`);
   return [...rows];
 }
 
@@ -189,6 +208,9 @@ export interface LockedExercise extends Record<string, unknown> {
   deleted_at: Date | null;
   primary_muscles: string[];
   media: ExerciseMedia;
+  tracking_type: string;
+  is_public: boolean;
+  published_at: Date | null;
 }
 
 /** Serialises one user's creates and renames, so the name and limit checks cannot race. */
@@ -199,17 +221,31 @@ export async function lockOwner(tx: Tx, userId: string): Promise<void> {
 /** No owner filter on purpose: the service tells a system row (403) from a foreign one (404). */
 export async function lockExerciseRow(tx: Tx, id: string): Promise<LockedExercise | undefined> {
   const rows = await tx.execute<LockedExercise>(sql`
-    select id, owner_id, deleted_at, primary_muscles, media from exercise where id = ${id} for update`);
+    select id, owner_id, deleted_at, primary_muscles, media, tracking_type, is_public, published_at
+    from exercise where id = ${id} for update`);
   return rows[0];
 }
 
-export async function findSystemExerciseMedia(
+/** The media of an exercise of someone else that the user can read: the source of a duplicate. */
+export async function findDuplicateSourceMedia(
   tx: Tx,
+  userId: string,
   id: string,
 ): Promise<ExerciseMedia | undefined> {
   const rows = await tx.execute<{ media: ExerciseMedia }>(sql`
-    select media from exercise where id = ${id} and owner_id is null and deleted_at is null`);
+    select e.media from exercise e
+    where e.id = ${id} and ${readableSql(userId)} and e.owner_id is distinct from ${userId}`);
   return rows[0]?.media;
+}
+
+/** True when a user other than the author has the exercise in a workout or a session (spec 30). */
+export async function isUsedByOthers(tx: Tx, row: LockedExercise, authorId: string) {
+  // Other users can reference only an exercise that was public once.
+  if (row.published_at === null) return false;
+  const exerciseId = row.id;
+  const rows = await tx.execute<{ used: boolean }>(sql`
+    select ${usedByOthersSql(authorId)} as used from exercise e where e.id = ${exerciseId}`);
+  return rows[0]?.used ?? false;
 }
 
 export async function countOwnExercises(tx: Tx, userId: string): Promise<number> {
@@ -254,13 +290,20 @@ type ExerciseColumns = Partial<
     | 'gymEquipment'
     | 'media'
     | 'deletedAt'
+    | 'isPublic'
   >
->;
+> & { publish?: true };
 
+/** `publish` sets `published_at` once: a replay or a second publish keeps the first time. */
 export async function updateExerciseColumns(tx: Tx, id: string, fields: ExerciseColumns) {
+  const { publish, ...columns } = fields;
   await tx
     .update(exercise)
-    .set({ ...fields, ...touch() })
+    .set({
+      ...columns,
+      ...(publish ? { publishedAt: sql`coalesce(${exercise.publishedAt}, now())` } : {}),
+      ...touch(),
+    })
     .where(eq(exercise.id, id));
 }
 

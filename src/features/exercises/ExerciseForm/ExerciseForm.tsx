@@ -7,8 +7,9 @@ import { useFieldArray, useForm, useWatch, type FieldPath } from 'react-hook-for
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ApiError } from '@/api/http';
-import { useInvalidateExercises } from '@/api/exercises';
+import { useExerciseUsageQuery, useInvalidateExercises } from '@/api/exercises';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Select } from '@/components/Select';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
@@ -67,9 +68,11 @@ interface FormValues {
   /** One mistake per line. */
   commonMistakes: string;
   gymEquipment: GymEquipment[][];
+  isPublic: boolean;
 }
 
-function initialValues(base: Exercise | undefined): FormValues {
+/** A duplicate starts private: `isPublic` comes only from the exercise being edited. */
+function initialValues(base: Exercise | undefined, isPublic: boolean): FormValues {
   return {
     name: base?.name ?? '',
     primaryMuscles: base?.primaryMuscles ?? [],
@@ -83,6 +86,7 @@ function initialValues(base: Exercise | undefined): FormValues {
     instructions: (base?.instructions ?? []).map((value) => ({ value })),
     commonMistakes: (base?.commonMistakes ?? []).join('\n'),
     gymEquipment: (base?.gymEquipment ?? []).map((group) => [...group]),
+    isPublic,
   };
 }
 
@@ -124,13 +128,29 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
   const [saved, setSaved] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [inUseError, setInUseError] = useState(false);
+  const [trackingLockedError, setTrackingLockedError] = useState(false);
+  const wasPublic = mode === 'edit' && (exercise?.isPublic ?? false);
+  const usage = useExerciseUsageQuery(id, mode === 'edit' && online);
+  // Spec 30: a public exercise or one that others use keeps its tracking type; one that others use stays public.
+  const usedByOthers = usage.data ?? false;
+  const trackingHint = wasPublic
+    ? t("You can't change tracking for a public exercise.")
+    : usedByOthers || trackingLockedError
+      ? t('Other people use this exercise')
+      : undefined;
+  const publicLocked = (wasPublic && usedByOthers) || inUseError;
+  const publicHintId = `${id}-public-hint`;
 
-  const form = useForm<FormValues>({ defaultValues: initialValues(exercise ?? source) });
+  const form = useForm<FormValues>({
+    defaultValues: initialValues(exercise ?? source, wasPublic),
+  });
   const steps = useFieldArray({ control: form.control, name: 'instructions' });
   const stepDrag = useDragReorder((from, to) => steps.move(from, to), steps.fields.length);
-  const [primary, secondary, name, equipment, gymEquipment] = useWatch({
+  const [primary, secondary, name, equipment, gymEquipment, isPublic] = useWatch({
     control: form.control,
-    name: ['primaryMuscles', 'secondaryMuscles', 'name', 'equipment', 'gymEquipment'],
+    name: ['primaryMuscles', 'secondaryMuscles', 'name', 'equipment', 'gymEquipment', 'isPublic'],
   });
   const errors = form.formState.errors;
   const dirty = !saved && (form.formState.isDirty || slotsDirty);
@@ -215,7 +235,8 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
     return kept[index] ?? index;
   }
 
-  async function submit(event?: FormEvent) {
+  /** `confirmed` is true after the publish dialog, so a newly public save asks only once. */
+  async function submit(event?: FormEvent, confirmed = false) {
     event?.preventDefault();
     setFormError(null);
     form.clearErrors();
@@ -250,6 +271,12 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
       return;
     }
 
+    const publishing = parsed.data.isPublic && !wasPublic;
+    if (publishing && !confirmed) {
+      setPublishOpen(true);
+      return;
+    }
+
     setSubmitting(true);
     try {
       await saveExercise({
@@ -268,13 +295,18 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
       });
       setSaved(true);
       invalidate(id);
-      toast(t('Exercise saved'));
+      toast(publishing ? t('Exercise published') : t('Exercise saved'));
       router.push(`/library/exercises/${id}`);
     } catch (error) {
       if (error instanceof FrameUploadFailed) return;
       if (error instanceof ApiError && error.code === 'EXERCISE_NAME_TAKEN') {
         form.setError('name', { message: EXERCISE_FIELD_ERROR.NAME_TAKEN });
         scrollToFirstError(formRef.current);
+      } else if (error instanceof ApiError && error.code === 'EXERCISE_IN_USE') {
+        form.setValue('isPublic', true);
+        setInUseError(true);
+      } else if (error instanceof ApiError && error.code === 'EXERCISE_TRACKING_LOCKED') {
+        setTrackingLockedError(true);
       } else if (error instanceof ApiError && error.code === 'EXERCISE_LIMIT_REACHED') {
         setFormError(t("You've reached 300 exercises of your own."));
       } else {
@@ -290,10 +322,16 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
     label: string,
     options: Record<string, string>,
     optional: boolean,
+    hint?: string,
   ) => (
     <Field>
       <FieldLabel htmlFor={`exercise-${field}`}>{label}</FieldLabel>
-      <Select id={`exercise-${field}`} {...form.register(field)}>
+      <Select
+        id={`exercise-${field}`}
+        disabled={hint !== undefined}
+        aria-describedby={hint ? `exercise-${field}-hint` : undefined}
+        {...form.register(field)}
+      >
         {optional ? <option value="">{t('Not set')}</option> : null}
         {Object.entries(options).map(([value, text]) => (
           <option key={value} value={value}>
@@ -301,6 +339,11 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
           </option>
         ))}
       </Select>
+      {hint ? (
+        <p id={`exercise-${field}-hint`} className="text-sm text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
     </Field>
   );
 
@@ -481,7 +524,7 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
           />
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {selectField('trackingType', t('Tracking'), labels.tracking, false)}
+            {selectField('trackingType', t('Tracking'), labels.tracking, false, trackingHint)}
             {selectField('movementPattern', t('Movement'), labels.pattern, true)}
             {selectField('mechanic', t('Type', { context: 'mechanic' }), labels.mechanic, true)}
             {selectField('laterality', t('Sides'), labels.laterality, true)}
@@ -502,6 +545,31 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
 
           {stepsField}
           {mistakesField}
+
+          {/* The label sits next to the Radix checkbox, as in EquipmentFilter: a wrapping label clicks twice. */}
+          <div className="flex flex-col gap-1">
+            <div className="flex min-h-11 items-center gap-3">
+              <Checkbox
+                id="exercise-public"
+                checked={isPublic}
+                disabled={publicLocked}
+                aria-describedby={publicHintId}
+                onCheckedChange={(checked) =>
+                  form.setValue('isPublic', checked === true, { shouldDirty: true })
+                }
+              />
+              <label htmlFor="exercise-public" className="flex-1 cursor-pointer font-semibold">
+                {t('Public exercise')}
+              </label>
+            </div>
+            <p id={publicHintId} className="pl-8 text-sm text-muted-foreground">
+              {publicLocked
+                ? t('Other people use this exercise')
+                : t(
+                    'Everyone can find and use it. They see the name, the text, the photos and your name.',
+                  )}
+            </p>
+          </div>
 
           {/* Mobile keeps Save in reach above the bottom bar; desktop shows it inline. */}
           <div className="sticky bottom-[calc(84px+env(safe-area-inset-bottom))] -mx-4 flex flex-col gap-2 bg-background/95 px-4 py-3 lg:static lg:mx-0 lg:bg-transparent lg:p-0">
@@ -530,6 +598,21 @@ function ExerciseFormBody({ mode, exercise, source }: ExerciseFormProps) {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={publishOpen}
+        onOpenChange={setPublishOpen}
+        title={t('Publish this exercise?')}
+        description={t(
+          "Everyone will see it in the catalog with your name and avatar. When someone uses it, you can't make it private or delete it.",
+        )}
+        cancelLabel={t('Cancel')}
+        confirmLabel={t('Publish')}
+        onConfirm={() => {
+          setPublishOpen(false);
+          void submit(undefined, true);
+        }}
+      />
 
       <ConfirmDialog
         open={leaveTo !== null}

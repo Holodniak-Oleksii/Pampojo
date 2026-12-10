@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { SESSION_STATUS } from '@/constants/session';
 import type { Locale } from '@/i18n/config';
 import { translationJoins } from '@/server/exercises/queries';
+import { referenceableSql } from '@/server/exercises/visibility';
 import type { Executor } from '@/server/sessions/queries';
 import type { ExerciseMedia } from '@/shared/schemas/exercise';
 
@@ -35,7 +36,7 @@ export async function listTrainedExerciseRows(
     from trained
     join exercise e on e.id = trained.exercise_id
     ${translationJoins(locale)}
-    where (e.owner_id is null or e.owner_id = ${userId}) and e.deleted_at is null
+    where ${referenceableSql(userId)}
     order by trained.last_trained_at desc, e.id`);
   return [...rows];
 }

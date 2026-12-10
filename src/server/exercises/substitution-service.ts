@@ -50,7 +50,9 @@ export async function listSubstitutes(
   query: SubstitutesQuery,
   db: Executor = getDb(),
 ): Promise<SubstitutesResponse> {
-  const candidates = (await listSubstitutionRows(db, { userId, locale })).map(toCandidate);
+  const candidates = (await listSubstitutionRows(db, { userId, locale, plannedId: id })).map(
+    toCandidate,
+  );
   const planned = candidates.find((item) => item.id === id);
   if (!planned) throw new DomainError(EXERCISE_ERROR.NOT_FOUND, 'Exercise not found');
   const gym = await findGym(userId, db);
@@ -77,6 +79,7 @@ export async function listSubstitutes(
         frames: frames[index] ?? [],
         section: null,
         isOwn: exercise.row.owner_id === userId,
+        isPublic: exercise.row.is_public,
         gymEquipment: exercise.gymEquipment.map((group) => [...group]),
         trackingType: exercise.trackingType,
         laterality: orNull<Laterality>(Object.values(LATERALITY), exercise.row.laterality),

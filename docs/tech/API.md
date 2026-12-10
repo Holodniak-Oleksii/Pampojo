@@ -30,9 +30,9 @@ JSON over HTTPS under `/api/v1`. Auth by Better Auth session cookie. Conventions
 | --- | --- | --- |
 | `/api/auth/*` | Better Auth endpoints (sign-up, sign-in, Google, sign-out, session) | 03 |
 | `GET/PUT/PATCH /api/v1/me/profile` | Profile; `PUT` finishes onboarding | 04 |
-| `GET /api/v1/exercises` | Catalog (system + own), filters, search; `gym=1` keeps exercises the saved gym allows (ignored without one); items carry `trackingType` and `laterality` (09) | 06, 08, 09 |
-| `GET /api/v1/exercises/{id}` | Exercise details | 06 |
-| `PUT/PATCH/DELETE /api/v1/exercises/{id}` | Custom exercises (`PUT` creates with a client id) | 07 |
+| `GET /api/v1/exercises` | Catalog (system + own + public), filters, search; `gym=1` keeps exercises the saved gym allows (ignored without one); `community=1` keeps public exercises of other users; items carry `trackingType`, `laterality` (09) and `isPublic` (30) | 06, 08, 09, 30 |
+| `GET /api/v1/exercises/{id}` | Exercise details, with `isPublic`, `author` and `inUse` (30) | 06, 30 |
+| `PUT/PATCH/DELETE /api/v1/exercises/{id}` | Custom exercises (`PUT` creates with a client id); `isPublic` publishes. 403 `EXERCISE_READ_ONLY` for a community exercise, 409 `EXERCISE_IN_USE` for unpublish or delete while others use it, 422 `EXERCISE_TRACKING_LOCKED` for a tracking change of a public exercise | 07, 30 |
 | `PUT/DELETE /api/v1/exercises/{id}/frames/{frameId}` | Upload (multipart) or remove one photo frame of an own exercise | 07 |
 | `GET/PUT /api/v1/me/gym` | Gym equipment `{ equipment, updatedAt }`; `GET` is 404 `GYM_PROFILE_NOT_FOUND` before the first save; `PUT` upserts | 08 |
 | `GET /api/v1/workouts`, `GET/PUT/DELETE /api/v1/workouts/{id}` | Workouts with exercises, see below | 09 |
@@ -65,7 +65,7 @@ JSON over HTTPS under `/api/v1`. Auth by Better Auth session cookie. Conventions
   - Without `since` it is a full download of live rows. `totals` (row counts) comes on its first page only.
   - A run walks the phases in that order, at most 500 rows per page. `nextCursor` continues the run. The last page gives `cursor`, the next `since`.
   - A run takes rows with `updatedAt` in `(previous high − 30 s, now]`, because a transaction can commit after its `updatedAt`. Clients upsert, so a repeat is safe.
-  - Sessions are the ones that started in the last 30 days (padded for every time zone) plus every `in_progress` one; set logs follow them. Exercises are all live system exercises and all own ones (spec 18). An incremental pull sends the exercises that changed.
+  - Sessions are the ones that started in the last 30 days (padded for every time zone) plus every `in_progress` one; set logs follow them. Exercises are all live system exercises, all own ones (spec 18) and the public ones of other users, plus former public ones that the user uses (spec 30). Each has `isPublic`, `isListed` and `author`. An incremental pull sends the exercises that changed, also when the author's profile changed. A row that the user neither lists nor uses comes as a tombstone.
   - An unknown cursor is 400 `INVALID_CURSOR`.
 
 ## Workouts (spec 09)

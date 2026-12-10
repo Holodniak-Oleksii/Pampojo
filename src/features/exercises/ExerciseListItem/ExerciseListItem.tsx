@@ -51,6 +51,14 @@ export function ExerciseListItem({ item }: ExerciseListItemProps) {
   const thumb = frame?.thumbUrl ?? item.thumbnailUrl;
   const full = frame?.fullUrl ?? item.imageUrl;
   const srcSet = [thumb && `${thumb} 160w`, full && `${full} 800w`].filter(Boolean).join(', ');
+  const badges = item.isOwn
+    ? [
+        t('Mine', { context: 'badge' }),
+        ...(item.isPublic ? [t('Public', { context: 'badge' })] : []),
+      ]
+    : item.isPublic
+      ? [t('Community')]
+      : [];
 
   return (
     <Link
@@ -73,9 +81,16 @@ export function ExerciseListItem({ item }: ExerciseListItemProps) {
       <span className="flex min-w-0 flex-col gap-0.5 lg:gap-1 lg:p-4">
         <span className="flex items-start gap-2">
           <span className="line-clamp-2 font-semibold">{item.name}</span>
-          {item.isOwn ? (
-            <span className="shrink-0 rounded-md bg-background px-2 text-xs leading-5 font-semibold text-foreground ring-1 ring-border ring-inset">
-              {t('Mine', { context: 'badge' })}
+          {badges.length > 0 ? (
+            <span className="flex shrink-0 flex-wrap justify-end gap-1">
+              {badges.map((badge) => (
+                <span
+                  key={badge}
+                  className="rounded-md bg-background px-2 text-xs leading-5 font-semibold text-foreground ring-1 ring-border ring-inset"
+                >
+                  {badge}
+                </span>
+              ))}
             </span>
           ) : null}
         </span>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Dumbbell, Plus, SearchX } from 'lucide-react';
+import { Dumbbell, Plus, SearchX, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NETWORK_ERROR } from '@/api/http';
@@ -62,6 +62,7 @@ export function ExerciseCatalog() {
     setQuery,
     toggleMuscle,
     toggleMine,
+    toggleCommunity,
     toggleGym,
     setEquipment,
     clear,
@@ -105,11 +106,12 @@ export function ExerciseCatalog() {
 
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const narrowed = filters.q !== '' || filters.muscles.length > 0 || filters.equipment.length > 0;
-  const hasFilters = narrowed || filters.mine || filters.gym;
+  const hasFilters = narrowed || filters.mine || filters.community || filters.gym;
   const activeFilters =
     filters.muscles.length +
     filters.equipment.length +
     (filters.mine ? 1 : 0) +
+    (filters.community ? 1 : 0) +
     (filters.gym ? 1 : 0);
   const scopeChips = (
     <>
@@ -120,6 +122,14 @@ export function ExerciseCatalog() {
         className={chipClass(filters.mine)}
       >
         {t('Mine')}
+      </button>
+      <button
+        type="button"
+        aria-pressed={filters.community}
+        onClick={toggleCommunity}
+        className={chipClass(filters.community)}
+      >
+        {t('Community')}
       </button>
       {gym ? (
         <button
@@ -159,6 +169,16 @@ export function ExerciseCatalog() {
         );
       }
       return <ExerciseCatalogSkeleton />;
+    }
+
+    if (items.length === 0 && filters.community && !narrowed && !filters.gym) {
+      return (
+        <EmptyState
+          icon={Users}
+          title={t('No community exercises yet')}
+          description={t('Exercises that other people publish will appear here.')}
+        />
+      );
     }
 
     if (items.length === 0 && filters.mine && !narrowed && !filters.gym) {

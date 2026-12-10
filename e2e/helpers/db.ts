@@ -10,6 +10,9 @@ export async function deleteE2eUsers(prefix: string, ipRange: string): Promise<v
   if (!process.env.DATABASE_URL && existsSync('.env.local')) process.loadEnvFile('.env.local');
   const sql = postgres(process.env.DATABASE_URL ?? '', { prepare: false, max: 1 });
   try {
+    // Public exercises outlive their author (spec 30), so test exercises go first.
+    await sql`delete from exercise where owner_id in (
+      select id from "user" where email like ${`e2e-${prefix}-%@example.com`})`;
     await sql`delete from "user" where email like ${`e2e-${prefix}-%@example.com`}`;
     await sql`delete from rate_limit where key like ${`%${ipRange}.%`}`;
   } finally {

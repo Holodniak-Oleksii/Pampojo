@@ -291,6 +291,7 @@ describe('swappedEntry (spec 18)', () => {
     frames: [],
     section: null,
     isOwn: false,
+    isPublic: false,
     gymEquipment: [],
     trackingType: 'weight_reps',
     laterality: 'bilateral',

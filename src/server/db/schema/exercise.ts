@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
   jsonb,
@@ -32,7 +33,8 @@ export const exercise = pgTable(
   'exercise',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    ownerId: uuid('owner_id').references(() => user.id, { onDelete: 'cascade' }),
+    // Public exercises outlive their author (spec 30). A trigger on `user` deletes the never-public ones.
+    ownerId: uuid('owner_id').references(() => user.id, { onDelete: 'set null' }),
     slug: text('slug'),
     primaryMuscles: text('primary_muscles').array().notNull(),
     secondaryMuscles: text('secondary_muscles')
@@ -48,6 +50,9 @@ export const exercise = pgTable(
     popularity: smallint('popularity'),
     media: jsonb('media').$type<ExerciseMedia>().notNull().default({ frames: [] }),
     gymEquipment: jsonb('gym_equipment').$type<GymRequirements>().notNull().default([]),
+    isPublic: boolean('is_public').notNull().default(false),
+    // The first publish time, never cleared: it keeps references valid after an unpublish (spec 30).
+    publishedAt: timestamp('published_at', { withTimezone: true }),
     sourceExerciseId: uuid('source_exercise_id').references((): AnyPgColumn => exercise.id, {
       onDelete: 'set null',
     }),
@@ -59,6 +64,13 @@ export const exercise = pgTable(
     index('exercise_owner_id_idx').on(table.ownerId),
     index('exercise_owner_updated_idx').on(table.ownerId, table.updatedAt),
     index('exercise_source_exercise_id_idx').on(table.sourceExerciseId),
+    index('exercise_public_idx')
+      .on(table.id)
+      .where(sql`${table.isPublic} and ${table.deletedAt} is null`),
+    check(
+      'exercise_public_published',
+      sql`not ${table.isPublic} or ${table.publishedAt} is not null`,
+    ),
     // Slugs identify system exercises (seed upserts, export files); own exercises have none.
     uniqueIndex('exercise_system_slug_uq')
       .on(table.slug)

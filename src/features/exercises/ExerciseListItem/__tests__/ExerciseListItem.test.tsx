@@ -99,4 +99,22 @@ describe('ExerciseListItem', () => {
     await expect.element(screen.getByText('Chest, Triceps')).toBeVisible();
     expect(screen.getByRole('link').element().querySelectorAll('[data-family]')).toHaveLength(0);
   });
+
+  it('shows Mine and Public on an own public exercise (spec 30 AC2)', async () => {
+    mockReducedMotion(false);
+    const screen = await render(
+      <ExerciseListItem item={getExerciseListItemMock({ isOwn: true, isPublic: true })} />,
+    );
+    await expect.element(screen.getByText('Mine', { exact: true })).toBeVisible();
+    await expect.element(screen.getByText('Public', { exact: true })).toBeVisible();
+  });
+
+  it("shows Community on another user's public exercise (spec 30 AC1)", async () => {
+    mockReducedMotion(false);
+    const screen = await render(
+      <ExerciseListItem item={getExerciseListItemMock({ isOwn: false, isPublic: true })} />,
+    );
+    await expect.element(screen.getByText('Community', { exact: true })).toBeVisible();
+    expect(screen.getByText('Mine', { exact: true }).elements()).toHaveLength(0);
+  });
 });

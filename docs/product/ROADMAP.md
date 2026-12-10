@@ -37,6 +37,7 @@ Each line is a spec in `docs/specs/`. Specs are delivered in order; a milestone 
 - `16-offline-data-sync` — local database, outbox, sync API.
 - `17-offline-ux` — status pill, offline restrictions, logout guard, image caching.
 - `18-exercise-substitution` — deterministic swap suggestions.
+- `30-public-exercises` — publish own exercises to the community catalog.
 - `27-account-email` — password reset, email verification, Google account linking (needs a domain).
 - `19-share-import` — share links, file export, import as copy.
 

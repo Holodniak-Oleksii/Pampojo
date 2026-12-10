@@ -4,7 +4,7 @@ import type { SubstitutionReason } from '@/constants/substitution';
 import type { ExerciseListItem } from '@/shared/schemas/exercise';
 import { rankSubstitutes, type SubstitutionExercise } from '@/shared/substitution';
 import type { LocalExercise, PampojoDb } from './db';
-import { localExerciseName, toListItem } from './exercises';
+import { isListed, localExerciseName, toListItem } from './exercises';
 import { getLocalGym } from './profile';
 
 export interface LocalSubstitutesInput {
@@ -45,9 +45,11 @@ export async function localSubstitutes(
   lang: string,
 ): Promise<LocalSubstitutes> {
   const rows = await db.exercises.filter((row) => row.deletedAt === null).toArray();
-  const candidates = rows.map((row) => toCandidate(row, lang));
-  const planned = candidates.find((item) => item.id === input.plannedId);
+  const all = rows.map((row) => toCandidate(row, lang));
+  const planned = all.find((item) => item.id === input.plannedId);
   if (!planned) return { planned: null, items: [] };
+  // A former public exercise can still be planned, but it is never a suggestion (spec 30).
+  const candidates = all.filter((item) => isListed(item.row));
   // `undefined` (before the first pull) and `null` both mean that no gym is saved.
   const gym = (await getLocalGym(db)) ?? null;
   const ranked = rankSubstitutes({

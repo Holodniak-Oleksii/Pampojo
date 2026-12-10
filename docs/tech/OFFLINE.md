@@ -22,7 +22,7 @@ Gyms are often in basements. The app must open, show today's workout and log a f
 | --- | --- | --- |
 | Workouts and their exercises | All workouts, deleted ones as tombstones | Pull; REST writes online |
 | Schedule rules | All non-deleted rules | Pull; REST writes online |
-| Exercises | All live system exercises and all own exercises; both locales (spec 18) | Pull; REST writes online |
+| Exercises | All live system exercises, all own exercises and the public exercises of other users (spec 30); both locales (spec 18). `isListed: false` rows stay only for the workouts and sessions that use them | Pull; REST writes online |
 | Sessions and set logs | Sessions of the last 30 days, plus every in-progress session | Push and pull |
 | Last performance | Latest session and all-time bests per exercise of a live workout | Pull |
 | Body measurements | All live measurements | Push and pull |

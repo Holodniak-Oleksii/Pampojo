@@ -4,7 +4,9 @@ import { ArrowLeft, Copy, Pencil, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useExerciseUsageQuery } from '@/api/exercises';
 import { useProgressExercisesQuery } from '@/api/progress';
+import { EmojiAvatar } from '@/components/EmojiAvatar';
 import { buttonVariants } from '@/components/ui/button';
 import { useGymEquipmentLabels } from '@/features/gym/hooks/useGymEquipmentLabels';
 import { formatRequirementGroup } from '@/features/gym/utils';
@@ -37,6 +39,8 @@ export function ExerciseDetails({ exercise }: ExerciseDetailsProps) {
   const online = useIsOnline();
   const progress = useProgressExercisesQuery({ enabled: online });
   const trained = progress.data?.items.some((item) => item.exerciseId === exercise.id) ?? false;
+  const usage = useExerciseUsageQuery(exercise.id, exercise.isOwn && online);
+  const { author } = exercise;
   const join = <T extends string>(values: T[], map: Record<T, string>) =>
     values.map((value) => map[value]).join(', ');
 
@@ -50,6 +54,18 @@ export function ExerciseDetails({ exercise }: ExerciseDetailsProps) {
         {t('Exercises')}
       </Link>
       <h1 className="text-3xl font-extrabold md:text-4xl">{exercise.name}</h1>
+      {author ? (
+        <p className="-mt-3 flex items-center gap-2 text-muted-foreground">
+          {author.deleted ? (
+            t('Deleted user')
+          ) : (
+            <>
+              <EmojiAvatar emoji={author.avatarEmoji} color={author.avatarColor} size="sm" />
+              <span>{t('By {{name}}', { name: author.displayName })}</span>
+            </>
+          )}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-start gap-3">
         {exercise.isOwn ? (
           <>
@@ -61,7 +77,7 @@ export function ExerciseDetails({ exercise }: ExerciseDetailsProps) {
               <Pencil aria-hidden="true" />
               {t('Edit')}
             </OnlineLinkButton>
-            <DeleteExerciseDialog exerciseId={exercise.id} />
+            <DeleteExerciseDialog exerciseId={exercise.id} inUse={usage.data ?? false} />
           </>
         ) : (
           <OnlineLinkButton

@@ -25,6 +25,7 @@ import {
 import { LOCALES, type Locale } from '@/i18n/config';
 import { todayIn } from '@/lib/dates';
 import { getDb } from '@/server/db/client';
+import { toAuthor } from '@/server/exercises/author';
 import { resolveFrames } from '@/server/exercises/media';
 import { knownTrackingType, only, orNull } from '@/server/exercises/service';
 import { findGym } from '@/server/gym/service';
@@ -94,6 +95,9 @@ async function toSyncExercises(
   return rows.map((row, index) => ({
     id: row.id,
     isOwn: row.owner_id === userId,
+    isPublic: row.is_public,
+    isListed: row.is_listed,
+    author: toAuthor(row, userId),
     primaryMuscles: only<MuscleGroup>(MUSCLE_GROUPS, row.primary_muscles),
     secondaryMuscles: only<MuscleGroup>(MUSCLE_GROUPS, row.secondary_muscles),
     equipment: only<Equipment>(EQUIPMENT_LIST, row.equipment),
@@ -109,7 +113,11 @@ async function toSyncExercises(
       .filter((group) => group.length > 0),
     sourceExerciseId: row.source_exercise_id,
     updatedAt: iso(row.updated_at),
-    deletedAt: isoOrNull(row.deleted_at),
+    // A row this user neither lists nor uses leaves the device: an unpublished exercise (spec 30).
+    deletedAt:
+      row.deleted_at !== null || row.is_listed || row.used
+        ? isoOrNull(row.deleted_at)
+        : iso(row.updated_at),
     translations: translations
       .filter((item) => item.exercise_id === row.id)
       .flatMap((item) =>

@@ -36,7 +36,7 @@ Current weight comes from the latest `body_measurement` of type `weight`. The la
 | Column | Type | Notes |
 | --- | --- | --- |
 | id | uuid PK | |
-| ownerId | uuid null → user | `null` for the system catalog |
+| ownerId | uuid null → user | `null` for the system catalog and for a public exercise of a deleted user. `on delete set null`; a trigger on `user` deletes the never-public exercises of the user (spec 30) |
 | slug | text | Unique for system rows |
 | primaryMuscles | text[] | Values from `MUSCLE_GROUPS` |
 | secondaryMuscles | text[] | |
@@ -49,6 +49,8 @@ Current weight comes from the latest `body_measurement` of type `weight`. The la
 | popularity | smallint null | 1–100, system rows only; orders the catalog (spec 06) |
 | media | jsonb | `{ frames: [{ id?, thumb, full }] }`, Storage keys of each frame in two sizes. System: 2 frames in the public bucket `exercise-media`. Own (spec 07): up to 4 frames with an `id`, in the private bucket `exercise-user-media` |
 | gymEquipment | jsonb | `string[][]` of `GYM_EQUIPMENT` keys (spec 08): every group must be met, any item inside a group meets it; `[]` = always available. Rule: `isAvailableInGym` in `src/shared/gym.ts` |
+| isPublic | boolean | Own exercise shared with every user (spec 30) |
+| publishedAt | timestamptz null | Time of the first publish, never cleared. A system exercise has no owner and no `publishedAt` |
 | sourceExerciseId | uuid null | Set when copied through import |
 | createdAt, updatedAt, deletedAt | | |
 
@@ -68,6 +70,13 @@ Text lives in `exercise_translation`, so the catalog is in English and Ukrainian
 | searchName | text | `normalizeSearch(name)`: lowercase, no diacritics; written with the row |
 | searchAliases | text | Normalized aliases joined by a newline |
 | createdAt, updatedAt | timestamptz | |
+
+Visibility (spec 30), in `src/server/exercises/visibility.ts`:
+
+- **listed** (catalog, picker, swaps): system, own, or public.
+- **referenceable** (workouts and sessions can point at it): system, own, or `publishedAt` set. An exercise unpublished after an offline use stays valid.
+- **readable** (details by id): listed, or referenceable and used by the user.
+- Only the owner writes. A public exercise keeps its `trackingType`. Unpublish and delete fail while another user has the exercise in a workout or a session.
 
 System exercises have both locales. When the request locale is missing, the other one is used; own exercises (spec 07) have one row, in the UI locale at creation, shown in every locale. An own exercise's name is unique per owner after `normalizeSearch` (checked in the service).
 

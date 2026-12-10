@@ -22,18 +22,18 @@ export function ownFrameKeys(userId: string, exerciseId: string, frameId: string
 }
 
 interface MediaRow {
-  owner_id: string | null;
   media: ExerciseMedia;
 }
 
 /**
- * Frame URLs for many rows: public URLs for system rows, signed URLs for own rows.
+ * Frame URLs for many rows: public URLs for system frames, signed URLs for own frames.
+ * A frame with an id is an own frame in the private bucket, also when its author is deleted (spec 30).
  * Own keys of every row are signed in one Storage request, so a list stays one SQL query plus one call.
  */
 export async function resolveFrames(rows: readonly MediaRow[]): Promise<ExerciseFrame[][]> {
-  const ownKeys = rows
-    .filter((row) => row.owner_id !== null)
-    .flatMap((row) => row.media.frames.flatMap((frame) => [frame.thumb, frame.full]));
+  const ownKeys = rows.flatMap((row) =>
+    row.media.frames.flatMap((frame) => (frame.id ? [frame.thumb, frame.full] : [])),
+  );
   const signed =
     ownKeys.length > 0 && isStorageConfigured()
       ? await signUrls(EXERCISE_USER_MEDIA_BUCKET, ownKeys, SIGNED_URL_TTL_SECONDS).catch(
@@ -48,7 +48,7 @@ export async function resolveFrames(rows: readonly MediaRow[]): Promise<Exercise
 
   return rows.map((row) =>
     row.media.frames.flatMap((frame) => {
-      const own = row.owner_id !== null;
+      const own = Boolean(frame.id);
       const thumbUrl = own ? signed.get(frame.thumb) : publicMediaUrl(frame.thumb);
       const fullUrl = own ? signed.get(frame.full) : publicMediaUrl(frame.full);
       return thumbUrl && fullUrl ? [{ id: frame.id ?? null, thumbUrl, fullUrl }] : [];

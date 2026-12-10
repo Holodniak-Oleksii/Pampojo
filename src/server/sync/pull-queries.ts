@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql, type SQL } from 'drizzle-orm';
 import { SESSION_STATUS } from '@/constants/session';
+import { listedSql, readableSql, usedBySql } from '@/server/exercises/visibility';
 import type { ExerciseMedia } from '@/shared/schemas/exercise';
 import type { Executor } from './queries';
 import type { PullAfter } from './cursor';
@@ -154,6 +155,13 @@ export interface ExercisePullRow extends Keyed {
   media: ExerciseMedia;
   gym_equipment: string[][];
   source_exercise_id: string | null;
+  is_public: boolean;
+  published_at: Date | string | null;
+  is_listed: boolean;
+  used: boolean;
+  display_name: string | null;
+  avatar_emoji: string | null;
+  avatar_color: number | null;
   updated_at: Date | string;
   deleted_at: Date | string | null;
 }
@@ -164,22 +172,26 @@ export async function pullExercises(
   after: PullAfter | null,
   limit: number,
 ): Promise<ExercisePullRow[]> {
-  const own = sql`e.owner_id = ${range.userId}`;
-  const visible = sql`(e.owner_id is null or e.owner_id = ${range.userId})`;
+  // Deleted rows stay in the incremental pull, so they reach the device as tombstones.
+  const candidate = sql`(e.owner_id is null or e.owner_id = ${range.userId} or e.published_at is not null)`;
+  // A new author name or avatar must reach the devices that show it (spec 30).
   const changed = sql`(${inRange(sql`e.updated_at`, range)} or exists (
     select 1 from exercise_translation t
-    where t.exercise_id = e.id and ${inRange(sql`t.updated_at`, range)}))`;
-  // The device keeps the whole catalog (spec 18), so offline swaps have candidates.
-  const filter =
-    range.low === null
-      ? sql`(e.owner_id is null or ${own}) and e.deleted_at is null`
-      : sql`${visible} and ${changed}`;
+    where t.exercise_id = e.id and ${inRange(sql`t.updated_at`, range)})
+    or (e.published_at is not null and exists (
+      select 1 from profile pc
+      where pc.user_id = e.owner_id and ${inRange(sql`pc.updated_at`, range)})))`;
+  // The device keeps the whole catalog (spec 18) and the community exercises (spec 30).
+  const filter = range.low === null ? readableSql(range.userId) : sql`${candidate} and ${changed}`;
   const rows = await db.execute<ExercisePullRow>(sql`
     select e.id, e.owner_id, e.primary_muscles, e.secondary_muscles, e.equipment,
       e.movement_pattern, e.mechanic, e.laterality, e.tracking_type, e.difficulty, e.popularity,
       e.media, e.gym_equipment, e.source_exercise_id, e.updated_at, e.deleted_at,
+      e.is_public, e.published_at, ${listedSql(range.userId)} as is_listed,
+      ${usedBySql(range.userId)} as used, p.display_name, p.avatar_emoji, p.avatar_color,
       null::text as cursor_at
     from exercise e
+    left join profile p on p.user_id = e.owner_id
     where (${filter}) and ${after ? sql`e.id > ${after.id}` : sql`true`}
     order by e.id
     limit ${limit}`);

@@ -1235,6 +1235,35 @@ This supersedes the expanding row in "Workout builder rules".
 - `SYNC_DOWNLOAD_VERSION` goes from 1 to 2, so each device downloads the full catalog once.
 **Why:** Lead's choices. No change to the server entry rule or the set write, and no new protocol.
 
+## 2026-12-10 — Public exercises (spec 30)
+
+**Context:** `/grilling 30`. Own exercises are private, and spec 19 shares only workouts, as copies.
+**Decision:**
+- A checkbox in the exercise form publishes an own exercise at once, after a confirmation dialog. There is no review.
+- Other users use the same row, not a copy. The author can edit every field except the tracking type.
+- If another user has the exercise in a workout or a session, the author cannot unpublish or delete it (409 `EXERCISE_IN_USE`).
+- The server accepts a reference to an exercise that stopped being public while the device was offline. The exercise is then in use.
+- A public exercise stays when its author's account is deleted. It shows "Deleted user" and does not become a system exercise.
+- Community exercises show in the catalog, the picker, the swap suggestions and the gym filter, with a "Community" badge and chip and the author's avatar and name.
+- Devices keep all community exercises in Dexie. Names do not need to be unique among public exercises.
+**Why:** Lead's choices. Users add to the common catalog, and no author can break the workouts or history of other users.
+
+## 2026-12-10 — Public exercises plan choices (spec 30)
+
+**Context:** `/scratch 30`. "System" means `owner_id is null` now, and the owner foreign key deletes exercises with the account.
+**Decision:**
+- Spec 30 has no `/design` pass. The UI uses existing components (checkbox, `ConfirmDialog`, chip and badge styles, `EmojiAvatar`, `EmptyState`).
+- `exercise` gets `is_public` and `published_at`. `published_at` is the first publish time and is never cleared. A system exercise has no owner and no `published_at`.
+- The owner foreign key becomes `on delete set null`. A `before delete` trigger on `user` deletes the user's exercises that were never public.
+- Photos of public exercises stay in the private bucket. The server signs URLs for every user who can read the exercise.
+**Why:** Lead's choices. A reference to a once-public exercise stays valid, and an orphan public exercise never becomes a system exercise.
+
+## 2026-12-10 — Reference to a once-public exercise (spec 30 review)
+
+**Context:** `/review 30`, finding 1. A workout or a session can point at any exercise that was public once, also after the unpublish. A user who kept the id can add the exercise through the API, read the author's later edits, and block its delete.
+**Decision:** Keep the rule. This is an accepted risk.
+**Why:** Lead's choice. Only a user who saw the exercise while it was public knows its id. The rule keeps offline references valid (AC13).
+
 ## Open questions
 
 Raise these during `/grilling` of the listed spec.

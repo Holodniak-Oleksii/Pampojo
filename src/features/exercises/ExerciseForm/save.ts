@@ -41,6 +41,7 @@ export async function saveExercise(request: SaveRequest): Promise<Exercise> {
           instructions: input.instructions,
           commonMistakes: input.commonMistakes,
           gymEquipment: input.gymEquipment,
+          isPublic: input.isPublic,
         });
 
   let copied = request.copiedIds;

@@ -271,6 +271,32 @@ describe('ExerciseCatalog', () => {
       .toHaveAttribute('href', '/library/exercises/new');
   });
 
+  it('toggles the Community chip into the request, and it turns Mine off (spec 30 AC1)', async () => {
+    withUrl('mine=1');
+    respond(() => page([item(1, { isOwn: true })]));
+    const screen = await render(<ExerciseCatalog />);
+
+    await screen.getByRole('button', { name: 'Community', exact: true }).click();
+    expect(replace).toHaveBeenLastCalledWith(null, '', '/library/exercises?community=1');
+  });
+
+  it('sends community=1 and shows the Community empty state (spec 30)', async () => {
+    withUrl('community=1');
+    respond(() => page([]));
+    const screen = await render(<ExerciseCatalog />);
+
+    await expect
+      .element(screen.getByRole('button', { name: 'Community', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .element(screen.getByRole('heading', { name: 'No community exercises yet' }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText('Exercises that other people publish will appear here.'))
+      .toBeVisible();
+    expect(requestedUrls()[0]?.searchParams.get('community')).toBe('1');
+  });
+
   it('blocks Create exercise offline (spec 17 AC4)', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     respond(() => page([item(1)]));
@@ -305,7 +331,7 @@ describe('ExerciseCatalog', () => {
     expect(screen.getByRole('button', { name: 'Available in my gym' }).elements()).toHaveLength(0);
   });
 
-  it('shows the gym chip after Mine and puts it into the URL and the API request', async () => {
+  it('shows the gym chip after Mine and Community and puts it into the URL and the API request', async () => {
     vi.mocked(fetchGym).mockResolvedValue(getGymMock());
     withUrl('gym=1&mine=1&equipment=dumbbell');
     respond(() => page([item(1)]));
@@ -317,7 +343,8 @@ describe('ExerciseCatalog', () => {
       .getByRole('button')
       .elements()
       .map((node) => node.textContent);
-    expect(buttons.indexOf('Available in my gym')).toBe(buttons.indexOf('Mine') + 1);
+    expect(buttons.indexOf('Community')).toBe(buttons.indexOf('Mine') + 1);
+    expect(buttons.indexOf('Available in my gym')).toBe(buttons.indexOf('Community') + 1);
     const request = requestedUrls()[0];
     expect(request?.searchParams.get('gym')).toBe('1');
     expect(request?.searchParams.get('mine')).toBe('1');

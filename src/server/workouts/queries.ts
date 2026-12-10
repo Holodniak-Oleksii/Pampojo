@@ -1,10 +1,11 @@
 import 'server-only';
-import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, count, eq, isNull, sql } from 'drizzle-orm';
 import { WORKOUT_LIMIT } from '@/constants/workout';
 import type { Locale } from '@/i18n/config';
-import { exercise, workout, workoutExercise } from '@/server/db/schema';
+import { workout, workoutExercise } from '@/server/db/schema';
 import { touch } from '@/server/db/utils';
 import { translationJoins, type Executor, type Tx } from '@/server/exercises/queries';
+import { referenceableSql } from '@/server/exercises/visibility';
 import type { ExerciseMedia } from '@/shared/schemas/exercise';
 
 export type { Executor, Tx };
@@ -59,23 +60,21 @@ export async function replaceWorkoutExercises(
   if (rows.length > 0) await tx.insert(workoutExercise).values(rows);
 }
 
-/** System exercises and the user's own live ones, among `ids`. */
+/**
+ * The exercises among `ids` that a workout or a session of the user can point at (spec 30).
+ * `for share` makes a concurrent delete of one of them wait for this write.
+ */
 export async function findVisibleExercises(
   tx: Tx,
   userId: string,
   ids: readonly string[],
 ): Promise<{ id: string; trackingType: string }[]> {
   if (ids.length === 0) return [];
-  return tx
-    .select({ id: exercise.id, trackingType: exercise.trackingType })
-    .from(exercise)
-    .where(
-      and(
-        inArray(exercise.id, [...ids]),
-        or(isNull(exercise.ownerId), eq(exercise.ownerId, userId)),
-        isNull(exercise.deletedAt),
-      ),
-    );
+  const rows = await tx.execute<{ id: string; tracking_type: string }>(sql`
+    select e.id, e.tracking_type from exercise e
+    where e.id = any(${`{${[...new Set(ids)].join(',')}}`}::uuid[]) and ${referenceableSql(userId)}
+    for share of e`);
+  return rows.map((row) => ({ id: row.id, trackingType: row.tracking_type }));
 }
 
 export async function listWorkoutRows(db: Executor, userId: string): Promise<WorkoutRow[]> {
