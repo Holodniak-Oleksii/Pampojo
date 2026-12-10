@@ -96,6 +96,7 @@ function toSetLog(row: SetLogRow): SetLog {
     durationSec: row.durationSec,
     distanceM: row.distanceM,
     completedAt: row.completedAt.toISOString(),
+    substitutedFromExerciseId: row.substitutedFromExerciseId,
   };
 }
 
@@ -132,6 +133,7 @@ async function assertVisibleExercises(tx: Tx, userId: string, input: PutSessionI
     ...new Set([
       ...input.exercises.map((item) => item.exerciseId),
       ...input.workoutSnapshot.exercises.map((item) => item.exerciseId),
+      ...substitutedIds(input.exercises),
     ]),
   ];
   const visible = new Map(
@@ -149,6 +151,27 @@ async function assertVisibleExercises(tx: Tx, userId: string, input: PutSessionI
       throw invalid(['workoutSnapshot', 'exercises', index, 'exerciseId'], 'Unknown exercise');
     }
   });
+  assertVisibleSubstitutions(input.exercises, visible);
+}
+
+function substitutedIds(items: readonly SessionExercise[]): string[] {
+  return items.flatMap((item) =>
+    item.substitutedFromExerciseId ? [item.substitutedFromExerciseId] : [],
+  );
+}
+
+/** The set log column points at the exercise table, so an unknown id must fail as a 400. */
+function assertVisibleSubstitutions(
+  items: readonly SessionExercise[],
+  visible: ReadonlyMap<string, unknown>,
+  checked: (item: SessionExercise) => boolean = () => true,
+) {
+  items.forEach((item, index) => {
+    const id = item.substitutedFromExerciseId;
+    if (id && checked(item) && !visible.has(id)) {
+      throw invalid(['exercises', index, 'substitutedFromExerciseId'], 'Unknown exercise');
+    }
+  });
 }
 
 async function assertNewExercises(
@@ -158,13 +181,21 @@ async function assertNewExercises(
   after: readonly SessionExercise[],
 ) {
   const known = new Set(before.map((item) => item.exerciseId));
+  const previous = new Map(before.map((item) => [item.id, item]));
+  const changedSubstitution = (item: SessionExercise) =>
+    (previous.get(item.id)?.substitutedFromExerciseId ?? null) !==
+    (item.substitutedFromExerciseId ?? null);
   const added = after.filter((item) => !known.has(item.exerciseId));
-  if (added.length === 0) return;
+  const substituted = substitutedIds(after.filter(changedSubstitution));
+  if (added.length === 0 && substituted.length === 0) return;
   const visible = new Map(
     (
-      await findVisibleExercises(tx, userId, [...new Set(added.map((item) => item.exerciseId))])
+      await findVisibleExercises(tx, userId, [
+        ...new Set([...added.map((item) => item.exerciseId), ...substituted]),
+      ])
     ).map((row) => [row.id, row.trackingType]),
   );
+  assertVisibleSubstitutions(after, visible, changedSubstitution);
   after.forEach((item, index) => {
     if (known.has(item.exerciseId)) return;
     const trackingType = visible.get(item.exerciseId);
@@ -373,12 +404,16 @@ export async function deleteSession(
   });
 }
 
-function trackingTypeOf(session: SessionRow, entryId: string, exerciseId: string): TrackingType {
+function entryOf(session: SessionRow, entryId: string, exerciseId: string): SessionExercise {
   const entry = session.exercises.find((item) => item.id === entryId);
   if (!entry || entry.exerciseId !== exerciseId) {
     throw invalid(['sessionExerciseId'], 'Unknown session exercise');
   }
-  return entry.exercise.trackingType;
+  return entry;
+}
+
+function trackingTypeOf(session: SessionRow, entryId: string, exerciseId: string): TrackingType {
+  return entryOf(session, entryId, exerciseId).exercise.trackingType;
 }
 
 async function readSet(db: Executor, id: string): Promise<SetLog> {
@@ -417,8 +452,8 @@ export async function putSet(
     const { session } = await lockSetAndSession(tx, userId, id, input.sessionId);
     if (session.status !== SESSION_STATUS.IN_PROGRESS) throw notInProgress();
     assertNotFuture(input.completedAt, ['completedAt']);
-    const trackingType = trackingTypeOf(session, input.sessionExerciseId, input.exerciseId);
-    assertSetValues(trackingType, input);
+    const entry = entryOf(session, input.sessionExerciseId, input.exerciseId);
+    assertSetValues(entry.exercise.trackingType, input);
     await softDeleteSetAtPosition(tx, {
       sessionId: input.sessionId,
       sessionExerciseId: input.sessionExerciseId,
@@ -436,6 +471,8 @@ export async function putSet(
       durationSec: input.durationSec,
       distanceM: input.distanceM,
       completedAt: new Date(input.completedAt),
+      // The client never sends it: the plan entry is the source, so a replay cannot disagree.
+      substitutedFromExerciseId: entry.substitutedFromExerciseId ?? null,
     });
   });
   return readSet(db, id);

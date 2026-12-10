@@ -31,3 +31,15 @@ The device keeps only the gym working set, not the whole catalog and history. Sp
 - Older history pages load on scroll into the query cache only.
 
 The reason is that one month of history covers the gym, and the device keeps less data. Workouts, rules, own exercises, the profile and the gym profile stay REST writes. Sessions, set logs and measurements go through the outbox and `/sync/push`.
+
+## Amendment (2026-11-30)
+
+Spec 18 changes the exercise scope of the 2026-11-21 amendment. Dexie keeps the full system catalog, not only the exercises that the working set references:
+
+- The pull sends all system exercises in both locales. Dexie keeps no images for them.
+- Dexie keeps all own exercises, as before.
+- After a sync, the client no longer deletes unused exercises. Pull tombstones still remove deleted exercises.
+- Offline, the library search, the picker search and the swap suggestions cover the full catalog.
+- The service worker still caches only the images of exercises in workouts and local sessions. Other exercises show the placeholder offline.
+
+The reason is that an offline swap needs candidates outside the user's workouts. The catalog has about 210 exercises, so the text data is small. The session window and the other rules of the 2026-11-21 amendment do not change.

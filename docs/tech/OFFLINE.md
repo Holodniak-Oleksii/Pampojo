@@ -22,14 +22,14 @@ Gyms are often in basements. The app must open, show today's workout and log a f
 | --- | --- | --- |
 | Workouts and their exercises | All workouts, deleted ones as tombstones | Pull; REST writes online |
 | Schedule rules | All non-deleted rules | Pull; REST writes online |
-| Exercises | Exercises in live workouts and local sessions, all own exercises; both locales | Pull; REST writes online |
+| Exercises | All live system exercises and all own exercises; both locales (spec 18) | Pull; REST writes online |
 | Sessions and set logs | Sessions of the last 30 days, plus every in-progress session | Push and pull |
 | Last performance | Latest session and all-time bests per exercise of a live workout | Pull |
 | Body measurements | All live measurements | Push and pull |
 | Profile, gym profile | One row each | Pull; REST writes online |
 | Share links, AI | No | Online only |
 
-- The rest of the system catalog is online only. Offline, the library and the picker search only the local exercises.
+- Offline, the library, the picker and the swap sheet use the local catalog, which is complete. Images are cached only for the exercises in workouts and local sessions.
 - After a sync, the device deletes finished sessions older than 30 days that have nothing in the outbox.
 - Online, calendar and progress use the server, merged with unsynced local sessions. Offline, they use the query cache or local data; the `1m` progress range is complete, other ranges and all-time records need the network.
 

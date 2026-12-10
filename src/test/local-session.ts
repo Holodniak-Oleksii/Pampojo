@@ -88,6 +88,7 @@ export function localSet(override: Partial<LocalSetLog> = {}): LocalSetLog {
     sessionExerciseId: benchEntry().id,
     exerciseId: BENCH_ID,
     setIndex: 0,
+    substitutedFromExerciseId: null,
     weightKg: 80,
     reps: 8,
     durationSec: null,

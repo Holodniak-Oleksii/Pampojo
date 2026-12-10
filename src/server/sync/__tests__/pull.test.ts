@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYNC_PULL_PAGE_ROWS } from '@/constants/sync';
-import { bodyMeasurement, workout, workoutExercise } from '@/server/db/schema';
+import { bodyMeasurement, workout } from '@/server/db/schema';
 import { DomainError } from '@/server/http/errors';
 import type { PullResponse } from '@/shared/schemas/sync';
 import { deleteUsersByEmail, testPrefix, withRollback } from '@/test/db';
@@ -20,6 +20,7 @@ vi.setConfig({ testTimeout: 90_000 });
 const PREFIX = testPrefix('sync-pull');
 let bench: string;
 let dumbbell: string;
+let systemCount: number;
 
 beforeAll(async () => {
   bench = await benchExerciseId();
@@ -28,6 +29,10 @@ beforeAll(async () => {
     sql`select id from exercise where owner_id is null and slug = 'dumbbell-bench-press' limit 1`,
   );
   dumbbell = rows[0]?.id ?? '';
+  const [count] = await getDb().execute<{ count: number }>(
+    sql`select count(*)::int as count from exercise where owner_id is null and deleted_at is null`,
+  );
+  systemCount = count?.count ?? 0;
 });
 
 afterAll(async () => {
@@ -78,12 +83,12 @@ describe('pullChanges', () => {
 
       const { pages, cursor } = await pullAll(userId, undefined, tx);
       const [page] = pages;
-      expect(pages).toHaveLength(1);
       expect(cursor).not.toBeNull();
       expect(page?.totals).toEqual({
         workouts: 1,
         scheduleRules: 1,
-        exercises: 1,
+        // The device keeps the whole system catalog (spec 18).
+        exercises: systemCount,
         lastPerformance: 1,
         sessions: 1,
         setLogs: 2,
@@ -93,13 +98,18 @@ describe('pullChanges', () => {
       expect(page?.changes.gymChanged).toBe(true);
       expect(page?.changes.workouts.map((item) => item.name)).toEqual(['Live']);
       expect(page?.changes.workouts[0]?.exercises.map((item) => item.exerciseId)).toEqual([bench]);
-      expect(page?.changes.exercises.map((item) => item.id)).toEqual([bench]);
-      expect(page?.changes.exercises[0]?.translations.map((item) => item.locale).sort()).toEqual([
-        'en',
-        'uk',
-      ]);
-      expect(page?.changes.lastPerformance[0]?.item?.sets).toHaveLength(2);
-      expect(page?.changes.sessions).toHaveLength(1);
+      const exercises = pages.flatMap((item) => item.changes.exercises);
+      expect(exercises).toHaveLength(systemCount);
+      expect(exercises.map((item) => item.id)).toEqual(expect.arrayContaining([bench, dumbbell]));
+      expect(
+        exercises
+          .find((item) => item.id === bench)
+          ?.translations.map((item) => item.locale)
+          .sort(),
+      ).toEqual(['en', 'uk']);
+      const lastPerformance = pages.flatMap((item) => item.changes.lastPerformance);
+      expect(lastPerformance[0]?.item?.sets).toHaveLength(2);
+      expect(pages.flatMap((item) => item.changes.sessions)).toHaveLength(1);
     });
   });
 
@@ -151,22 +161,35 @@ describe('pullChanges', () => {
     });
   });
 
-  it('sends an exercise that a changed workout starts to reference', async () => {
+  it('sends only changed system exercises in an incremental pull', async () => {
+    await withRollback(async (tx) => {
+      const userId = await newHistoryUser(tx, PREFIX);
+      await newHistoryWorkout(tx, userId, bench);
+      const { cursor } = await pullAll(userId, undefined, tx);
+      // Writes in one transaction share now(), the same instant as the cursor.
+      await tx.execute(sql`update exercise set updated_at = now() where id = ${dumbbell}`);
+      const { pages } = await pullAll(userId, cursor ?? undefined, tx);
+      const exercises = pages.flatMap((page) => page.changes.exercises.map((item) => item.id));
+      expect(exercises).toEqual([dumbbell]);
+    });
+  });
+
+  it('sends substitutedFromExerciseId with the set logs', async () => {
     await withRollback(async (tx) => {
       const userId = await newHistoryUser(tx, PREFIX);
       const workoutId = await newHistoryWorkout(tx, userId, bench);
-      const { cursor } = await pullAll(userId, undefined, tx);
-      await tx
-        .insert(workoutExercise)
-        .values({ id: randomUUID(), workoutId, exerciseId: dumbbell, position: 1 });
-      // Writes in one transaction share now(), the same instant as the cursor.
-      await tx
-        .update(workout)
-        .set({ updatedAt: sql`now()` })
-        .where(eq(workout.id, workoutId));
-      const { pages } = await pullAll(userId, cursor ?? undefined, tx);
-      const exercises = pages.flatMap((page) => page.changes.exercises.map((item) => item.id));
-      expect(exercises).toContain(dumbbell);
+      await insertCompletedSession(tx, {
+        userId,
+        workoutId,
+        exerciseId: dumbbell,
+        startedAt: new Date(Date.now() - 86_400_000),
+        sets: 1,
+      });
+      await tx.execute(sql`update set_log set substituted_from_exercise_id = ${bench}
+        where session_id in (select id from workout_session where user_id = ${userId})`);
+      const { pages } = await pullAll(userId, undefined, tx);
+      const sets = pages.flatMap((page) => page.changes.setLogs);
+      expect(sets.map((item) => item.substitutedFromExerciseId)).toEqual([bench]);
     });
   });
 

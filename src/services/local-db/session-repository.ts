@@ -123,6 +123,8 @@ export function createSessionRepository(db: PampojoDb) {
           setIndex: input.setIndex,
           ...input.values,
           completedAt,
+          // The server copies the same value from the entry; the set write does not send it.
+          substitutedFromExerciseId: entry.substitutedFromExerciseId ?? null,
           deletedAt: null,
         };
         await db.setLogs.put(set);
@@ -196,6 +198,33 @@ export function createSessionRepository(db: PampojoDb) {
           ? session.currentEntryId
           : (exercises[0]?.id ?? null);
         await patch(sessionId, { exercises }, { exercises, currentEntryId });
+      });
+    },
+
+    /**
+     * Puts `next` in place of an entry with no logged sets (spec 18). `next` has a new id, because
+     * the server keeps each entry on one exercise, and the old drafts must not carry over.
+     */
+    async swapEntry(sessionId: string, oldEntryId: string, next: SessionExercise): Promise<void> {
+      await write(async () => {
+        const session = await mustGet(sessionId);
+        const index = session.exercises.findIndex((item) => item.id === oldEntryId);
+        if (index < 0) throw new Error(`Unknown session exercise ${oldEntryId}`);
+        const logged = await db.setLogs
+          .where('sessionId')
+          .equals(sessionId)
+          .filter((set) => set.sessionExerciseId === oldEntryId && set.deletedAt === null)
+          .count();
+        if (logged > 0) throw new Error('An exercise with logged sets cannot be swapped');
+        const exercises = session.exercises.map((item, position) =>
+          position === index ? next : item,
+        );
+        const currentEntryId =
+          session.currentEntryId === oldEntryId ? next.id : session.currentEntryId;
+        const drafts = Object.fromEntries(
+          Object.entries(session.drafts).filter(([key]) => !key.startsWith(`${oldEntryId}:`)),
+        );
+        await patch(sessionId, { exercises }, { exercises, currentEntryId, drafts });
       });
     },
 

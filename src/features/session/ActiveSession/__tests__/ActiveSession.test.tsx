@@ -342,4 +342,64 @@ describe('ActiveSession', () => {
       .element(screen.getByRole('link', { name: 'Go to Today' }))
       .toHaveAttribute('href', '/today');
   });
+
+  describe('swap (spec 18)', () => {
+    const swapped = benchEntry({
+      id: '00000000-0000-4000-8000-0000000000e9',
+      exerciseId: '00000000-0000-4000-8000-0000000001a1',
+      exercise: {
+        ...benchEntry().exercise,
+        id: '00000000-0000-4000-8000-0000000001a1',
+        name: 'Dumbbell Bench Press',
+      },
+      substitutedFromExerciseId: BENCH_ID,
+      substitutedFrom: { id: BENCH_ID, name: 'Bench Press' },
+    });
+
+    it('offers the swap until the first logged set (AC6)', async () => {
+      await seedLocal(localSession());
+      const screen = await render(<ActiveSession sessionId={SESSION} />);
+      await expect.element(screen.getByRole('button', { name: 'Swap exercise' })).toBeVisible();
+      await screen.getByRole('button', { name: /^All exercises/ }).click();
+      await expect.element(screen.getByRole('button', { name: 'Swap Bench Press' })).toBeVisible();
+      await screen.getByRole('button', { name: 'Close' }).first().click();
+
+      await screen.getByRole('button', { name: 'Check set 1' }).click();
+      await expect
+        .element(screen.getByRole('button', { name: 'Swap exercise' }))
+        .not.toBeInTheDocument();
+      await screen.getByRole('button', { name: /^All exercises/ }).click();
+      await expect
+        .element(screen.getByRole('button', { name: 'Swap Bench Press' }))
+        .not.toBeInTheDocument();
+      await expect.element(screen.getByRole('button', { name: 'Swap Plank' })).toBeVisible();
+    });
+
+    it('shows the instead-of line in the card and the list (AC9)', async () => {
+      await seedLocal(
+        localSession({ exercises: [swapped, plankEntry()], currentEntryId: swapped.id }),
+      );
+      const screen = await render(<ActiveSession sessionId={SESSION} />);
+      await expect
+        .element(screen.getByRole('heading', { name: 'Dumbbell Bench Press' }))
+        .toBeVisible();
+      await expect.element(screen.getByText('instead of Bench Press').first()).toBeVisible();
+      await screen.getByRole('button', { name: /^All exercises/ }).click();
+      await expect.poll(() => screen.getByText('instead of Bench Press').elements().length).toBe(2);
+    });
+
+    it('shows the instead-of line in the summary (AC9)', async () => {
+      const finished = localSession({
+        status: 'completed',
+        finishedAt: new Date().toISOString(),
+        exercises: [swapped],
+      });
+      await seedLocal(finished, [
+        localSet({ sessionExerciseId: swapped.id, exerciseId: swapped.exerciseId }),
+      ]);
+      const screen = await render(<ActiveSession sessionId={finished.id} />);
+      await expect.element(screen.getByText('Dumbbell Bench Press')).toBeVisible();
+      await expect.element(screen.getByText('instead of Bench Press')).toBeVisible();
+    });
+  });
 });

@@ -26,7 +26,7 @@ function sectionOf(exercise: LocalExercise, muscles: readonly MuscleGroup[]): Mu
   );
 }
 
-function toListItem(
+export function toListItem(
   exercise: LocalExercise,
   lang: string,
   section: MuscleGroup | null,

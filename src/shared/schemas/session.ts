@@ -77,11 +77,27 @@ export const sessionExerciseSchema = z
     plannedSets: z.number().int().min(1).max(SESSION_SETS_MAX),
     ...targetFields,
     exercise: sessionExerciseInfoSchema,
+    /** The planned exercise when the user swapped it (spec 18). */
+    substitutedFromExerciseId: z.uuid().nullable().optional(),
+    /** Its name, so the "instead of" line needs no catalog lookup. */
+    substitutedFrom: z
+      .object({ id: z.uuid(), name: z.string().min(1).max(200) })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict()
   .refine((value) => value.exercise.id === value.exerciseId, {
     error: 'Exercise info does not match exerciseId',
     path: ['exercise', 'id'],
+  })
+  .refine(
+    (value) => (value.substitutedFromExerciseId ?? null) === (value.substitutedFrom?.id ?? null),
+    { error: 'Substitution fields do not match', path: ['substitutedFrom'] },
+  )
+  .refine((value) => value.substitutedFromExerciseId !== value.exerciseId, {
+    error: 'An exercise cannot replace itself',
+    path: ['substitutedFromExerciseId'],
   });
 
 export type SessionExercise = z.infer<typeof sessionExerciseSchema>;
@@ -184,6 +200,8 @@ export const setLogSchema = z.object({
   durationSec: z.number().nullable(),
   distanceM: z.number().nullable(),
   completedAt: z.string(),
+  /** Copied by the server from the session entry; rows from before spec 18 have none. */
+  substitutedFromExerciseId: z.uuid().nullable().optional(),
 });
 
 export type SetLog = z.infer<typeof setLogSchema>;

@@ -134,7 +134,7 @@ Occurrences are computed, not stored (`src/shared/plan/occurrences.ts`). A rule 
 | workoutId | uuid null → workout | Always set from spec 10; `set null` if the workout row is removed |
 | scheduledFor | date null | The occurrence date this session fulfils: the start date in the profile time zone (spec 11), or a missed date whose late window holds the start date (spec 12) |
 | workoutSnapshot | jsonb | Workout as it was at start, never changed afterwards |
-| exercises | jsonb | The session plan in session order: `[{ id, exerciseId, plannedSets, target…, notes, exercise: { id, name, trackingType, laterality, thumbnailUrl } }]` (spec 10) |
+| exercises | jsonb | The session plan in session order: `[{ id, exerciseId, plannedSets, target…, notes, exercise: { id, name, trackingType, laterality, thumbnailUrl }, substitutedFromExerciseId?, substitutedFrom?: { id, name } }]` (spec 10). The last two are set after a swap (spec 18) |
 | status | text | `in_progress`, `completed`, `abandoned`; one `in_progress` per user is enforced by the client |
 | startedAt, finishedAt | timestamptz | `finishedAt` is set for `completed` |
 | notes | text null | Up to 1000 |
@@ -148,7 +148,7 @@ Occurrences are computed, not stored (`src/shared/plan/occurrences.ts`). A rule 
 | sessionId | uuid → workout_session | |
 | sessionExerciseId | uuid | The `exercises[].id` entry of the session; the order comes from `exercises` |
 | exerciseId | uuid → exercise | The exercise actually performed |
-| substitutedFromExerciseId | uuid null | Planned exercise when swapped (spec 18) |
+| substitutedFromExerciseId | uuid null | Planned exercise when swapped (spec 18). The server copies it from the session entry on `PUT /sets` |
 | setIndex | smallint | 0-based row, 0–19; unique per entry among live rows |
 | weightKg, reps, durationSec, distanceM | nullable numerics | By `trackingType`: weight 0–500 step 0.25, reps 1–100, duration 1–3600 s, distance 1–100 000 m |
 | rpe | numeric null | Optional effort 1–10, no UI yet |

@@ -19,7 +19,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Plus, X } from 'lucide-react';
+import { ArrowLeftRight, GripVertical, Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { SESSION_EXERCISES_MAX } from '@/constants/session';
@@ -39,6 +39,8 @@ export interface SessionExerciseListProps {
   onSelect: (entryId: string) => void;
   onReorder: (exercises: SessionExercise[]) => void;
   onRemove: (entryId: string) => void;
+  /** Opens the swap sheet for an entry with no logged sets (spec 18). */
+  onSwap?: (entryId: string) => void;
   onAdd: () => void;
 }
 
@@ -49,6 +51,7 @@ function Row({
   showNow,
   onSelect,
   onRemove,
+  onSwap,
 }: {
   entry: SessionExercise;
   logged: number;
@@ -56,6 +59,7 @@ function Row({
   showNow: boolean;
   onSelect: () => void;
   onRemove: () => void;
+  onSwap?: () => void;
 }) {
   const { t } = useTranslation();
   const {
@@ -102,6 +106,11 @@ function Row({
         />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-bold">{entry.exercise.name}</span>
+          {entry.substitutedFrom ? (
+            <span className="text-sm text-muted-foreground">
+              {t('instead of {{name}}', { name: entry.substitutedFrom.name })}
+            </span>
+          ) : null}
           {current && showNow ? (
             <span className="text-sm text-muted-foreground">{t('Now')}</span>
           ) : null}
@@ -115,6 +124,16 @@ function Row({
           {logged}/{entry.plannedSets}
         </span>
       </button>
+      {logged === 0 && onSwap ? (
+        <button
+          type="button"
+          aria-label={t('Swap {{name}}', { name: entry.exercise.name })}
+          onClick={onSwap}
+          className="flex h-12 w-11 shrink-0 items-center justify-center rounded-md text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowLeftRight aria-hidden="true" className="size-5" />
+        </button>
+      ) : null}
       {logged === 0 ? (
         <button
           type="button"
@@ -140,6 +159,7 @@ export function SessionExerciseList({
   onSelect,
   onReorder,
   onRemove,
+  onSwap,
   onAdd,
 }: SessionExerciseListProps) {
   const { t } = useTranslation();
@@ -205,6 +225,7 @@ export function SessionExerciseList({
                 showNow={showNow}
                 onSelect={() => onSelect(entry.id)}
                 onRemove={() => onRemove(entry.id)}
+                onSwap={onSwap ? () => onSwap(entry.id) : undefined}
               />
             ))}
           </ol>

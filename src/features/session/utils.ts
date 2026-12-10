@@ -17,7 +17,7 @@ import type {
   SetValues,
   WorkoutSnapshot,
 } from '@/shared/schemas/session';
-import type { Workout } from '@/shared/schemas/workout';
+import type { PutWorkoutInput, Workout } from '@/shared/schemas/workout';
 
 export const EMPTY_VALUES: SetValues = {
   weightKg: null,
@@ -116,6 +116,8 @@ export type SummaryResult =
 export interface SummaryRow {
   entryId: string;
   name: string;
+  /** The planned exercise of a swap (spec 18). */
+  substitutedFromName: string | null;
   count: number;
   result: SummaryResult | null;
 }
@@ -162,6 +164,7 @@ export function summaryOf(
     rows.push({
       entryId: entry.id,
       name: entry.exercise.name,
+      substitutedFromName: entry.substitutedFrom?.name ?? null,
       count: entryLogs.length,
       result: resultOf(entryLogs),
     });
@@ -273,6 +276,68 @@ export function entryFromCatalog(
       laterality: item.laterality,
       thumbnailUrl: item.thumbnailUrl,
     },
+  };
+}
+
+/**
+ * The entry that replaces `old` in a swap (spec 18). It gets a new id and keeps the plan except the
+ * weight. It remembers the first planned exercise, and a swap back to it clears the link.
+ */
+export function swappedEntry(
+  old: SessionExercise,
+  item: ExerciseListItem,
+  newId: () => string = () => crypto.randomUUID(),
+): SessionExercise {
+  const original = old.substitutedFrom ?? { id: old.exerciseId, name: old.exercise.name };
+  const back = item.id === original.id;
+  return {
+    id: newId(),
+    exerciseId: item.id,
+    plannedSets: old.plannedSets,
+    targetSets: old.targetSets,
+    targetRepsMin: old.targetRepsMin,
+    targetRepsMax: old.targetRepsMax,
+    targetWeightKg: null,
+    targetDurationSec: old.targetDurationSec,
+    targetDistanceM: old.targetDistanceM,
+    notes: old.notes,
+    exercise: {
+      id: item.id,
+      name: item.name,
+      trackingType: item.trackingType,
+      laterality: item.laterality,
+      thumbnailUrl: item.thumbnailUrl,
+    },
+    substitutedFromExerciseId: back ? null : original.id,
+    substitutedFrom: back ? null : original,
+  };
+}
+
+/**
+ * The workout with its first `plannedId` exercise changed to `newExerciseId`, without its weight;
+ * `null` when the workout has no such exercise. Session entries do not point at workout entries.
+ */
+export function workoutWithReplacement(
+  workout: Workout,
+  plannedId: string,
+  newExerciseId: string,
+): PutWorkoutInput | null {
+  const index = workout.exercises.findIndex((item) => item.exerciseId === plannedId);
+  if (index < 0) return null;
+  return {
+    name: workout.name,
+    description: workout.description,
+    exercises: workout.exercises.map((item, position) => ({
+      id: item.id,
+      exerciseId: position === index ? newExerciseId : item.exerciseId,
+      targetSets: item.targetSets,
+      targetRepsMin: item.targetRepsMin,
+      targetRepsMax: item.targetRepsMax,
+      targetWeightKg: position === index ? null : item.targetWeightKg,
+      targetDurationSec: item.targetDurationSec,
+      targetDistanceM: item.targetDistanceM,
+      notes: item.notes,
+    })),
   };
 }
 

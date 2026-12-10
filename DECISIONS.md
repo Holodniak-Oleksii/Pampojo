@@ -1200,6 +1200,41 @@ This supersedes the expanding row in "Workout builder rules".
 - The workout and exercise forms start again on each visit. Cache Components keeps a left page in a hidden Activity, so the forms remount when the page hides.
 **Why:** Lead's choices. Less noise in the list, and a new form must not show the last workout.
 
+## 2026-11-30 — Exercise substitution scope (spec 18)
+
+**Context:** `/grilling 18`. Dexie kept only the working set of exercises, so an offline swap had almost no candidates.
+**Decision:**
+- Dexie keeps the full system catalog in both locales, with no images. The prune keeps every system exercise. ADR 0005 has an amendment.
+- A swap is possible only for a session exercise with no logged sets.
+- "Equipment busy" and "No equipment" turn on the exclude chips of free weights, machines and cables. "Discomfort" gives no points for the same movement pattern. The app does not store the reason.
+- Candidates are system and own exercises of any tracking type, not the ones already in the session. With no saved gym, all equipment counts as available.
+- The sheet shows 3 suggestions, and "Show more" shows up to 10. With none, the user can choose from the catalog picker.
+- "Replace in workout" keeps sets, reps and notes, and clears the target weight. Set logs record `substitutedFromExerciseId` in both actions.
+- The session entry stores `substitutedFrom`, so the session, the summary and history show "instead of <name>".
+**Why:** Lead's choices. The gym day must work offline, and history must show what the user did.
+
+## 2026-11-30 — Exercise substitution design (spec 18)
+
+**Context:** `/design 18`; canvas boards D18.1–D18.14. A test of the ranking on the seed catalog put Push-Up first for Bench Press, and "Discomfort" did not change the list.
+**Decision:**
+- The score gets +2 for the same tracking type. "Discomfort" gives −6, not 0, for the same movement pattern.
+- The swap sheet uses the dark session theme. An on exclude chip has the accent outline, a `ban` icon and a line-through label.
+- A suggestion shows the muscles and "Потрібно: …" with full item names, as on the details page.
+- The actions show after a choice, in a footer fixed to the bottom. On desktop the sheet is a 560px dialog.
+- The exercise list gets a swap icon button per row with no logged sets. The current exercise gets an outlined "Замінити вправу".
+- The empty state and the hint before a choice get new copy. History shows the swap through the spec 10 summary.
+**Why:** Lead's approval of the boards and of the ranking changes. The suggestions must match the reason on real data.
+
+## 2026-11-30 — Exercise substitution plan choices (spec 18)
+
+**Context:** `/scratch 18`. The server rejects a session entry that changes its exercise, and session entries do not point at workout exercises.
+**Decision:**
+- A swap puts a new entry with a new id at the same position. The server rule for entries does not change.
+- `putSet` copies `substitutedFromExerciseId` from the session entry. The set write contract does not change. Set log responses and pull get the field.
+- "Replace in workout" changes the first workout exercise with the planned exercise.
+- `SYNC_DOWNLOAD_VERSION` goes from 1 to 2, so each device downloads the full catalog once.
+**Why:** Lead's choices. No change to the server entry rule or the set write, and no new protocol.
+
 ## Open questions
 
 Raise these during `/grilling` of the listed spec.

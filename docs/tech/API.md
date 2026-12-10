@@ -65,7 +65,7 @@ JSON over HTTPS under `/api/v1`. Auth by Better Auth session cookie. Conventions
   - Without `since` it is a full download of live rows. `totals` (row counts) comes on its first page only.
   - A run walks the phases in that order, at most 500 rows per page. `nextCursor` continues the run. The last page gives `cursor`, the next `since`.
   - A run takes rows with `updatedAt` in `(previous high − 30 s, now]`, because a transaction can commit after its `updatedAt`. Clients upsert, so a repeat is safe.
-  - Sessions are the ones that started in the last 30 days (padded for every time zone) plus every `in_progress` one; set logs follow them. Exercises are the referenced and own ones.
+  - Sessions are the ones that started in the last 30 days (padded for every time zone) plus every `in_progress` one; set logs follow them. Exercises are all live system exercises and all own ones (spec 18). An incremental pull sends the exercises that changed.
   - An unknown cursor is 400 `INVALID_CURSOR`.
 
 ## Workouts (spec 09)
@@ -93,8 +93,16 @@ JSON over HTTPS under `/api/v1`. Auth by Better Auth session cookie. Conventions
 - **`PATCH /api/v1/sessions/{id}`** writes `exercises`, `notes`, or `status` (`completed` with `finishedAt`, or `abandoned`, which soft deletes its set logs). Plan and note changes need `in_progress`.
 - **`DELETE /api/v1/sessions/{id}`** removes a session of any status from the history. The session becomes `abandoned` and its set logs are soft-deleted, so the next pull removes it from other devices. A repeat is 204. Another user's session is 404. The client sends it only online, after the outbox is empty.
 - **`PUT/PATCH/DELETE /api/v1/sets/{id}`**: create or replace (clears `deletedAt`), change values, soft delete (204 on repeat). Values must match the exercise tracking type and the main metric is required.
+- **Swaps (spec 18).** An entry of `exercises` can carry `substitutedFromExerciseId` and `substitutedFrom: { id, name }`: both or neither, and the id must be an exercise the user can see (else 400). A swap sends a new entry id, because an entry cannot change its exercise. `PUT /sets/{id}` copies `substitutedFromExerciseId` from the entry; the body does not send it. Set logs in every response carry the field.
 - **`GET /api/v1/exercises/{id}/last-performance`** returns `{ item: null | { sessionId, finishedAt, sets }, bests }` from the latest completed session with a live set of the exercise. `bests` is the all-time bests of the exercise (spec 13), or null when `item` is null.
 - **Errors:** `SESSION_NOT_FOUND` (404, also for another user's id), `SESSION_NOT_IN_PROGRESS` (409), validation 400.
+
+## Substitutes (spec 18)
+
+- **`GET /api/v1/exercises/{id}/substitutes`** returns `{ items: [{ exercise, score, matchedPrimaryMuscles, gymEquipment }] }`, best first. `exercise` has the shape of a list item of `GET /exercises`, with `section: null`.
+- Query: `reason` (`busy`, `missing`, `discomfort`, optional), `exclude` (`GYM_EQUIPMENT` keys, a repeated parameter as `muscle`), `skip` (exercise ids, a repeated parameter, at most 30), `limit` (1–10, default 10).
+- Candidates are the system exercises and the user's own exercises. The user's gym profile applies; with no saved gym, all equipment counts as available. The ranking is `rankSubstitutes` in `src/shared/substitution/`, which the client also runs offline.
+- Errors: an unknown key, reason or id in the query is 400; an unknown id or another user's own exercise is 404 `EXERCISE_NOT_FOUND`.
 
 ## Schedule rules (spec 11)
 
